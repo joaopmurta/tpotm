@@ -1,0 +1,11 @@
+# Ambiente Conda equivalente ao requirements.txt:
+#   conda env create -f environment.yml
+#   conda activate tpotm
+name: tpotm
+channels:
+  - conda-forge
+dependencies:
+  - python=3.11
+  - django=5.2
+  - whitenoise
+  - gunicorn

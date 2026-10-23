@@ -1,0 +1,307 @@
+{% load static %}<!doctype html>
+<html lang="pt-br">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Encaixe de peças · TPotm</title>
+  <link rel="icon" href="{% static 'interface/icone.svg' %}" type="image/svg+xml">
+  <link rel="stylesheet" href="{% static 'interface/estilo.css' %}">
+</head>
+<body>
+  <header class="topo">
+    <div class="marca">
+      <h1>Encaixe de peças em chapas</h1>
+      <p>Guloso × genético, com peças retangulares e irregulares</p>
+    </div>
+    <nav class="abas" role="tablist" aria-label="Seções">
+      <button type="button" role="tab" id="botao-aba-simulacao" aria-controls="aba-simulacao" data-aba="simulacao" aria-selected="true">Simulação</button>
+      <button type="button" role="tab" id="botao-aba-benchmark" aria-controls="aba-benchmark" data-aba="benchmark" aria-selected="false">Benchmark</button>
+    </nav>
+  </header>
+
+  <main>
+    <!-- ================================================= SIMULAÇÃO -->
+    <section id="aba-simulacao" class="aba" role="tabpanel" aria-labelledby="botao-aba-simulacao">
+      <form id="form-simulacao" class="cartao formulario" novalidate>
+        <div class="titulo-cartao">
+          <h2>Cenário</h2>
+          <span class="info">
+            <button type="button" class="info-botao" aria-label="O que é cada campo" aria-describedby="info-cenario">i</button>
+            <div class="info-cartao" role="tooltip" id="info-cenario">
+              <dl>
+                <dt>Modo</dt>
+                <dd><strong>Retangular:</strong> peças retangulares, encaixadas pelo método MaxRects. <strong>Irregular:</strong> peças recortadas, montadas numa malha de quadradinhos.</dd>
+                <dt>Algoritmo</dt>
+                <dd><strong>Guloso:</strong> tenta as peças da maior para a menor, uma única vez. <strong>Genético:</strong> encaixa do mesmo jeito, mas procura a melhor ordem para a fila de peças.</dd>
+                <dt>Chapa</dt>
+                <dd>Largura × altura da chapa, em milímetros.</dd>
+                <dt>Peças por carga</dt>
+                <dd>Gera peças até a soma das áreas chegar a esta porcentagem da chapa. Acima de 100% sobram peças, e o algoritmo também escolhe quais usar.</dd>
+                <dt>Peças por quantidade</dt>
+                <dd>Um número fixo de peças. Se forem poucas, todas cabem e os dois algoritmos empatam.</dd>
+                <dt>Semente</dt>
+                <dd>Mesma semente, mesmas peças. Troque para sortear outro cenário.</dd>
+                <dt data-so-malha>Tamanho da célula</dt>
+                <dd data-so-malha>Lado de cada quadradinho da malha, em mm.</dd>
+                <dt data-so-malha>Espelhar</dt>
+                <dd data-so-malha>Além de girar, permite virar a peça como num espelho.</dd>
+                <dt data-so-genetico>População e gerações</dt>
+                <dd data-so-genetico>Quantas ordens diferentes o genético mantém e por quantas rodadas ele as cruza e muta.</dd>
+              </dl>
+            </div>
+          </span>
+        </div>
+
+        <label class="campo">
+          <span>Modo</span>
+          <select name="modo">
+            <option value="retangular">Retangular</option>
+            <option value="irregular">Irregular</option>
+          </select>
+        </label>
+
+        <fieldset class="campo">
+          <legend>Algoritmo</legend>
+          <div class="segmentado">
+            <label><input type="radio" name="algoritmo" value="guloso"><span>Guloso</span></label>
+            <label><input type="radio" name="algoritmo" value="genetico"><span>Genético</span></label>
+          </div>
+        </fieldset>
+
+        <fieldset class="campo">
+          <legend>Chapa (mm)</legend>
+          <div class="linha-campos">
+            <label class="campo-mini"><span class="sr">Largura</span><input type="number" name="largura" inputmode="numeric" aria-label="Largura da chapa em mm"></label>
+            <span aria-hidden="true">×</span>
+            <label class="campo-mini"><span class="sr">Altura</span><input type="number" name="altura" inputmode="numeric" aria-label="Altura da chapa em mm"></label>
+          </div>
+        </fieldset>
+
+        <fieldset class="campo">
+          <legend>Peças</legend>
+          <div class="segmentado">
+            <label><input type="radio" name="criterio" value="carga"><span>Por carga</span></label>
+            <label><input type="radio" name="criterio" value="quantidade"><span>Por quantidade</span></label>
+          </div>
+          <label class="campo campo-valor">
+            <span id="rotulo-valor">Carga (% da chapa)</span>
+            <input type="number" name="valor" step="any" inputmode="decimal">
+          </label>
+        </fieldset>
+
+        <label class="campo">
+          <span>Semente</span>
+          <input type="number" name="semente" inputmode="numeric">
+        </label>
+
+        <div data-so-malha>
+          <label class="campo">
+            <span>Tamanho da célula (mm)</span>
+            <input type="number" name="celula_mm" inputmode="numeric">
+          </label>
+          <label class="campo caixa">
+            <input type="checkbox" name="espelhar" value="sim">
+            <span>Permitir espelhar as peças</span>
+          </label>
+        </div>
+
+        <div data-so-genetico class="linha-campos">
+          <label class="campo">
+            <span>População</span>
+            <input type="number" name="populacao" inputmode="numeric">
+          </label>
+          <label class="campo">
+            <span>Gerações</span>
+            <input type="number" name="geracoes" inputmode="numeric">
+          </label>
+        </div>
+        <p id="aviso-tempo" class="ajuda" hidden>O genético com peças irregulares testa centenas de ordens; cenários grandes podem levar alguns segundos.</p>
+
+        <button type="submit" id="botao-simular" class="botao-principal">Simular</button>
+        <p id="aviso-form" class="aviso" role="alert" hidden></p>
+      </form>
+
+      <div id="area-simulacao" class="area-simulacao">
+        <p id="simulacao-vazia" class="cartao vazio">Preparando o primeiro exemplo…</p>
+        <div id="simulacao-conteudo" hidden>
+          <div id="metricas" class="metricas"></div>
+
+          <div class="cartao">
+            <div class="barra-palco">
+              <div class="titulo-cartao">
+                <h2 id="titulo-palco">Passo a passo</h2>
+                <span class="info">
+                  <button type="button" class="info-botao" aria-label="Como ler esta simulação" aria-describedby="info-palco">i</button>
+                  <div class="info-cartao" role="tooltip" id="info-palco"></div>
+                </span>
+              </div>
+              <div class="acoes-palco">
+                <div id="seletor-visao" class="seletor-visao" role="tablist" aria-label="Visão do genético" hidden>
+                  <button type="button" role="tab" data-visao="evolucao" aria-selected="true">Evolução</button>
+                  <button type="button" role="tab" data-visao="passos" aria-selected="false">Passo a passo da melhor ordem</button>
+                </div>
+                <button type="button" id="baixar-imagem" class="botao-discreto" title="Salva a chapa desenhada como imagem PNG">⤓ Baixar imagem</button>
+              </div>
+            </div>
+
+            <div id="painel-evolucao" hidden>
+              <div id="grafico-evolucao"></div>
+            </div>
+
+            <div id="palco" class="palco">
+              <canvas id="tela" aria-label="Chapa com as peças"></canvas>
+              <button type="button" id="convite" class="convite" hidden>▶ Ver o passo a passo</button>
+            </div>
+
+            <div id="controles-passos" class="controles">
+              <div class="botoes">
+                <button type="button" id="tocar" class="botao-principal" aria-pressed="false">▶ Reproduzir</button>
+                <button type="button" id="peca-anterior" title="Seta para a esquerda">◀ Peça anterior</button>
+                <button type="button" id="proxima-peca" title="Seta para a direita">Próxima peça ▶</button>
+              </div>
+              <label class="velocidade">
+                <span>Velocidade</span>
+                <input type="range" id="velocidade" min="0" max="10" step="1" value="4">
+                <output id="velocidade-valor"></output>
+              </label>
+              <div class="progresso">
+                <input type="range" id="progresso" min="0" max="0" value="0" aria-label="Posição na simulação">
+                <span id="contador"></span>
+              </div>
+            </div>
+
+            <div id="controles-evolucao" class="controles" hidden>
+              <div class="botoes">
+                <button type="button" id="tocar-evolucao" class="botao-principal" aria-pressed="false">▶ Reproduzir gerações</button>
+              </div>
+              <div class="progresso">
+                <input type="range" id="geracao" min="0" max="0" value="0" aria-label="Geração">
+                <span id="geracao-valor"></span>
+              </div>
+            </div>
+
+            <div id="painel-passos" class="narracao">
+              <p class="narracao-atual"><span id="selo" class="selo" hidden></span><span id="narracao" aria-live="polite"></span></p>
+              <ol id="historico" class="historico"></ol>
+            </div>
+            <div id="painel-evolucao-texto" class="narracao">
+              <p class="narracao-atual"><span id="narracao-evolucao" aria-live="polite"></span></p>
+            </div>
+          </div>
+
+          <div class="cartao">
+            <h3 id="titulo-fila" class="titulo-fila">Fila de peças</h3>
+            <div id="fila" class="fila"></div>
+            <ul class="legenda legenda-fila">
+              <li data-so-passos><span class="ficha-exemplo atual"></span>Na vez</li>
+              <li><span class="ficha-exemplo colocada"></span>Colocada</li>
+              <li><span class="ficha-exemplo descartada"></span>Ficou de fora</li>
+              <li data-so-passos><span class="ficha-exemplo pendente"></span>Aguardando</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================= BENCHMARK -->
+    <section id="aba-benchmark" class="aba" role="tabpanel" aria-labelledby="botao-aba-benchmark" hidden>
+      <div class="filtros cartao">
+        <label class="campo">
+          <span>Arquivo</span>
+          <select id="bench-arquivo"></select>
+        </label>
+        <label class="campo">
+          <span>Chapas</span>
+          <select id="bench-chapa"></select>
+        </label>
+        <label class="campo arquivo-local">
+          <span>Ou abrir um CSV do computador</span>
+          <input type="file" id="bench-upload" accept=".csv,text/csv">
+        </label>
+        <p id="bench-origem" class="ajuda"></p>
+      </div>
+      <p id="bench-aviso" class="aviso" role="alert" hidden></p>
+
+      <p class="nota">
+        Cada cenário usa as mesmas peças para os dois algoritmos. <strong>Carga</strong> é a soma das áreas
+        das peças em % da área da chapa: abaixo de 100% todas podem caber; acima, sobram peças e o algoritmo
+        também escolhe quais usar. Para gerar o CSV de novo:
+        <code>python -m packing.benchmark --saida resultados/benchmark.csv</code>
+      </p>
+
+      <div id="bench-formato-antigo" class="cartao vazio" hidden>
+        Este arquivo não tem as colunas do benchmark por carga, então os gráficos não se aplicam.
+        A tabela abaixo mostra os dados como estão.
+      </div>
+
+      <div id="bench-graficos">
+        <section class="cartao">
+          <div class="titulo-cartao">
+            <h2>Desperdício por carga</h2>
+            <span class="info">
+              <button type="button" class="info-botao" aria-label="O que são os três modos" aria-describedby="info-modos">i</button>
+              <div class="info-cartao" role="tooltip" id="info-modos">
+                <dl>
+                  <dt>Retangular</dt>
+                  <dd>Retângulos encaixados pelo método MaxRects.</dd>
+                  <dt>Irregular</dt>
+                  <dd>Peças recortadas, encaixadas numa malha de células.</dd>
+                  <dt>Controle</dt>
+                  <dd>Retângulos encaixados na mesma malha e pelo mesmo método do irregular. Retangular e irregular diferem em duas coisas ao mesmo tempo (o formato das peças e o método de encaixe); comparar irregular com controle isola o efeito do formato.</dd>
+                </dl>
+              </div>
+            </span>
+          </div>
+          <p class="figura-descricao">Média das chapas selecionadas. Os três painéis usam a mesma escala.</p>
+          <div id="legenda-desperdicio"></div>
+          <div id="graficos-desperdicio" class="multiplos tres"></div>
+        </section>
+        <section class="cartao">
+          <div id="grafico-reducao"></div>
+        </section>
+        <section class="cartao">
+          <h2>Tempo de execução por número de peças</h2>
+          <p class="figura-descricao">Escala logarítmica nos dois eixos. Tempos dependem da máquina; compare a forma das curvas.</p>
+          <div id="legenda-tempo"></div>
+          <div id="graficos-tempo" class="multiplos dois"></div>
+        </section>
+      </div>
+
+      <section class="cartao">
+        <div class="cabecalho-tabela">
+          <h2>Todos os resultados</h2>
+          <div class="filtros-tabela">
+            <label class="campo">
+              <span>Modo</span>
+              <select id="tabela-modo">
+                <option value="todos">Todos</option>
+                <option value="retangular">Retangular</option>
+                <option value="controle">Controle</option>
+                <option value="irregular">Irregular</option>
+              </select>
+            </label>
+            <label class="campo">
+              <span>Algoritmo</span>
+              <select id="tabela-algoritmo">
+                <option value="todos">Todos</option>
+                <option value="guloso">Guloso</option>
+                <option value="genetico">Genético</option>
+              </select>
+            </label>
+            <span id="tabela-contagem" class="ajuda"></span>
+          </div>
+        </div>
+        <div class="rolagem-tabela">
+          <table id="tabela-benchmark" class="tabela"></table>
+        </div>
+      </section>
+    </section>
+  </main>
+
+  {{ configuracao|json_script:"configuracao" }}
+  <script src="{% static 'interface/comum.js' %}"></script>
+  <script src="{% static 'interface/simulacao.js' %}"></script>
+  <script src="{% static 'interface/benchmark.js' %}"></script>
+  <script src="{% static 'interface/abas.js' %}"></script>
+</body>
+</html>

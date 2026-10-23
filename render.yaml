@@ -1,0 +1,20 @@
+# Configuração do deploy no Render (https://render.com), no formato "Blueprint".
+# No painel do Render: New > Blueprint, escolha o repositório e confirme.
+services:
+  - type: web
+    name: tpotm
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt && python manage.py collectstatic --noinput
+    # 1 processo com 4 threads: cabe na memória do plano gratuito e atende
+    # vários acessos ao mesmo tempo. O timeout alto cobre simulações grandes
+    # do genético, que no plano gratuito (CPU fraca) podem levar dezenas de segundos.
+    startCommand: gunicorn tpotm_site.wsgi:application --workers 1 --threads 4 --timeout 180
+    healthCheckPath: /
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.9
+      - key: DJANGO_DEBUG
+        value: "0"
+      - key: DJANGO_SECRET_KEY
+        generateValue: true

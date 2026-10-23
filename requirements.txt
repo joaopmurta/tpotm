@@ -1,0 +1,6 @@
+# Dependências (Python 3.10 ou mais novo; testado no 3.11).
+# Os algoritmos usam só a biblioteca padrão do Python. O Django é a interface
+# web; whitenoise e gunicorn só são usados no servidor (Render).
+Django>=5.2,<6.0
+whitenoise>=6.6,<7
+gunicorn>=22,<24
