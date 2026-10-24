@@ -40,6 +40,7 @@ _INTEIROS = (
     "populacao",
     "geracoes",
     "celula_mm",
+    "quantidade_chapas",
 )
 _REAIS = ("carga_alvo_percentual", "carga_percentual", "desperdicio_percentual", "tempo_ms")
 # Colunas que precisam sair idênticas ao refazer um cenário.
@@ -193,15 +194,17 @@ def conferir(
             linha["geracoes"],
             linha["celula_mm"],
             linha["espelhamento"],
+            linha.get("quantidade_chapas", 1),
         )
         cenarios[chave].append(linha)
 
     conferidas = 0
     divergencias: list[str] = []
     for chave, salvas in cenarios.items():
-        modo, largura, altura, carga, semente, populacao, geracoes, celula, espelhar = chave
+        modo, largura, altura, carga, semente, populacao, geracoes, celula, espelhar, chapas = chave
         refeitas = executar_caso(
-            modo, Chapa(largura, altura), carga, semente, celula, espelhar, populacao, geracoes
+            modo, Chapa(largura, altura), carga, semente, celula, espelhar, populacao, geracoes,
+            chapas,
         )
         por_algoritmo = {linha.algoritmo: linha for linha in refeitas}
         problemas_do_caso: list[str] = []

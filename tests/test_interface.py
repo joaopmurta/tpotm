@@ -33,6 +33,11 @@ class TestesInterface(SimpleTestCase):
         self.assertTrue(dados["passos"])
         self.assertEqual(dados["malha"]["colunas"], 30)
 
+    def test_simular_com_duas_chapas(self) -> None:
+        resposta = self.client.get("/api/simular", {"chapas": "2"})
+        self.assertEqual(resposta.status_code, 200)
+        self.assertEqual(resposta.json()["chapa"]["quantidade"], 2)
+
     def test_simular_com_parametro_invalido(self) -> None:
         resposta = self.client.get("/api/simular", {"largura": "1"})
         self.assertEqual(resposta.status_code, 400)

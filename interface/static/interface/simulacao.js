@@ -57,7 +57,10 @@
     const [minimo, maximo] = configuracao.limites[criterio];
     form.valor.min = minimo;
     form.valor.max = maximo;
-    $("rotulo-valor").textContent = criterio === "carga" ? "Carga (% da chapa)" : "Quantidade de peças";
+    const variasChapas = Number(form.chapas.value) > 1;
+    $("rotulo-valor").textContent = criterio === "carga"
+      ? (variasChapas ? "Carga (% da área das chapas)" : "Carga (% da chapa)")
+      : "Quantidade de peças";
     $("aviso-tempo").hidden = !(algoritmo === "genetico" && modo !== "retangular");
   }
 
@@ -118,6 +121,8 @@
     "Todas as peças couberam já no guloso, então o genético não tinha como melhorar: o empate é obrigatório. Para comparar os dois, use mais peças (carga acima de 100%).";
 
   function montarQuadros(dados) {
+    // Com várias chapas, o texto diz em qual chapa a tentativa acontece.
+    const naChapa = (passo) => ((dados.chapa.quantidade || 1) > 1 ? `Chapa ${passo.chapa + 1}: ` : "");
     const quadros = [];
     const colocadas = [];
     const ordem = [];
@@ -162,21 +167,22 @@
           let texto;
           if (!passo.cabe) {
             selo = SELOS.naoCabe;
-            texto = `No ponto (${passo.x}, ${passo.y}) há ${ew} × ${eh} mm livres; a peça${giro} precisa de ${passo.largura} × ${passo.altura}.`;
+            texto = `${naChapa(passo)}no ponto (${passo.x}, ${passo.y}) há ${ew} × ${eh} mm livres; a peça${giro} precisa de ${passo.largura} × ${passo.altura}.`;
           } else if (passo.melhor_ate_agora) {
             selo = SELOS.melhor;
-            texto = `No ponto (${passo.x}, ${passo.y}) a peça${giro} cabe, sobrando ${passo.sobras[0]} e ${passo.sobras[1]} mm. É o encaixe mais justo até agora.`;
+            texto = `${naChapa(passo)}no ponto (${passo.x}, ${passo.y}) a peça${giro} cabe, sobrando ${passo.sobras[0]} e ${passo.sobras[1]} mm. É o encaixe mais justo até agora.`;
           } else {
             selo = SELOS.cabe;
-            texto = `No ponto (${passo.x}, ${passo.y}) a peça${giro} cabe, mas fica mais folgada (sobra ${passo.sobras[0]} mm) que a melhor opção.`;
+            texto = `${naChapa(passo)}no ponto (${passo.x}, ${passo.y}) a peça${giro} cabe, mas fica mais folgada (sobra ${passo.sobras[0]} mm) que a melhor opção.`;
           }
+          texto = texto.charAt(0).toUpperCase() + texto.slice(1);
           quadros.push({
             ...base(),
             tipo: "tentativa",
             selo,
             sobreposicao: {
               tipo: "retangulo", x: passo.x, y: passo.y, largura: passo.largura, altura: passo.altura,
-              cabe: passo.cabe, melhor: passo.melhor_ate_agora,
+              cabe: passo.cabe, melhor: passo.melhor_ate_agora, chapa: passo.chapa,
             },
             texto,
           });
@@ -184,13 +190,15 @@
         }
         case "varredura": {
           // Malha: a peça varre a chapa linha por linha até achar lugar.
-          const orientacao = descreverOrientacao(passo);
+          const prefixo = (dados.chapa.quantidade || 1) > 1
+            ? `Chapa ${passo.chapa + 1}, orientação ${descreverOrientacao(passo)}`
+            : `Orientação ${descreverOrientacao(passo)}`;
           if (passo.posicoes_validas === 0) {
             quadros.push({
               ...base(),
               tipo: "varredura",
               selo: SELOS.naoCabe,
-              texto: `Orientação ${orientacao}: com ${passo.largura} × ${passo.altura} células, a peça não cabe nem na chapa vazia.${vaiGirar ? " Tenta girar." : ""}`,
+              texto: `${prefixo}: com ${passo.largura} × ${passo.altura} células, a peça não cabe nem na chapa vazia.${vaiGirar ? " Tenta girar." : ""}`,
             });
             break;
           }
@@ -210,19 +218,19 @@
             let texto;
             if (achou) {
               selo = SELOS.cabe;
-              texto = `Orientação ${orientacao}: a posição (${x}, ${y}) está livre. Encontrada na ${fmtInteiro(tentativa)}ª tentativa.`;
+              texto = `${prefixo}: a posição (${x}, ${y}) está livre. Encontrada na ${fmtInteiro(tentativa)}ª tentativa.`;
             } else if (tentativa === total) {
               selo = SELOS.naoCabe;
-              texto = `Orientação ${orientacao}: nenhuma das ${fmtInteiro(passo.posicoes_validas)} posições serve.${vaiGirar ? " Tenta girar." : ""}`;
+              texto = `${prefixo}: nenhuma das ${fmtInteiro(passo.posicoes_validas)} posições serve.${vaiGirar ? " Tenta girar." : ""}`;
             } else {
               selo = SELOS.colide;
-              texto = `Orientação ${orientacao}: varrendo linha por linha; na posição (${x}, ${y}) a peça bate em outra (tentativa ${fmtInteiro(tentativa)}).`;
+              texto = `${prefixo}: varrendo linha por linha; na posição (${x}, ${y}) a peça bate em outra (tentativa ${fmtInteiro(tentativa)}).`;
             }
             quadros.push({
               ...base(),
               tipo: "varredura",
               selo,
-              sobreposicao: { tipo: "celulas", x, y, celulas: passo.celulas, cabe: achou },
+              sobreposicao: { tipo: "celulas", x, y, celulas: passo.celulas, cabe: achou, chapa: passo.chapa },
               texto,
             });
           }
@@ -231,8 +239,8 @@
         case "colocar": {
           const cor = peca.cor;
           colocadas.push(malha
-            ? { tipo: "celulas", x: passo.x, y: passo.y, celulas: passo.celulas, cor, id: passo.peca }
-            : { tipo: "retangulo", x: passo.x, y: passo.y, largura: passo.largura, altura: passo.altura, cor, id: passo.peca });
+            ? { tipo: "celulas", x: passo.x, y: passo.y, celulas: passo.celulas, cor, id: passo.peca, chapa: passo.chapa }
+            : { tipo: "retangulo", x: passo.x, y: passo.y, largura: passo.largura, altura: passo.altura, cor, id: passo.peca, chapa: passo.chapa });
           destino.set(passo.peca, "colocada");
           let detalhe = "";
           if (malha) detalhe = passo.rotacao || passo.espelhada ? `, orientação ${descreverOrientacao(passo)}` : "";
@@ -242,8 +250,8 @@
             tipo: "colocar",
             selo: SELOS.colocada,
             texto: malha
-              ? `${passo.peca} vai para a célula (${passo.x}, ${passo.y})${detalhe}.`
-              : `${passo.peca} vai para o ponto (${passo.x}, ${passo.y}) mm${detalhe}, o encaixe mais justo encontrado.`,
+              ? `${naChapa(passo)}${passo.peca} vai para a célula (${passo.x}, ${passo.y})${detalhe}.`
+              : `${naChapa(passo)}${passo.peca} vai para o ponto (${passo.x}, ${passo.y}) mm${detalhe}, o encaixe mais justo encontrado.`,
           });
           break;
         }
@@ -272,7 +280,9 @@
 
   // ================================================================ desenho
 
-  const geo = { escala: 1, margem: 14, dpr: 1 };
+  // Geometria do desenho. Com várias chapas, elas ficam lado a lado ou uma
+  // abaixo da outra, o que permitir desenhá-las maiores.
+  const geo = { escala: 1, margem: 14, dpr: 1, chapas: 1, ladoALado: true, espaco: 22, rotulo: 0 };
   const cores = {};
   function lerCores() {
     for (const nome of ["chapa", "chapa-borda", "grade-malha", "sobra", "tinta", "ok", "erro", "destaque"]) {
@@ -283,66 +293,102 @@
   function ajustarTela() {
     if (!estado.dados) return;
     const { largura, altura } = estado.dados.chapa;
+    const k = estado.dados.chapa.quantidade || 1;
     const disponivel = Math.max(240, palco.clientWidth);
     const alturaMaxima = Math.max(280, Math.min(600, window.innerHeight * 0.62));
     const m = geo.margem;
-    const escala = Math.min((disponivel - 2 * m) / largura, (alturaMaxima - 2 * m) / altura);
-    const w = Math.round(largura * escala + 2 * m);
-    const h = Math.round(altura * escala + 2 * m);
+    const rotulo = k > 1 ? 18 : 0;
+    const espaco = geo.espaco;
+    const escalaLado = Math.min(
+      (disponivel - 2 * m - (k - 1) * espaco) / (k * largura),
+      (alturaMaxima - 2 * m - rotulo) / altura
+    );
+    const escalaPilha = Math.min(
+      (disponivel - 2 * m) / largura,
+      (alturaMaxima * 1.6 - 2 * m - k * rotulo - (k - 1) * espaco) / (k * altura)
+    );
+    const ladoALado = k === 1 || escalaLado >= escalaPilha;
+    const escala = ladoALado ? escalaLado : escalaPilha;
+    const w = Math.round(
+      ladoALado ? k * largura * escala + (k - 1) * espaco + 2 * m : largura * escala + 2 * m
+    );
+    const h = Math.round(
+      ladoALado ? altura * escala + rotulo + 2 * m : k * (altura * escala + rotulo) + (k - 1) * espaco + 2 * m
+    );
     const dpr = window.devicePixelRatio || 1;
     tela.width = Math.round(w * dpr);
     tela.height = Math.round(h * dpr);
     tela.style.width = `${w}px`;
     tela.style.height = `${h}px`;
-    Object.assign(geo, { escala, dpr });
+    Object.assign(geo, { escala, dpr, chapas: k, ladoALado, rotulo });
     estado.versao++;
   }
 
-  const px = (mm) => geo.margem + mm * geo.escala;
+  // Coordenadas em mm (ou em células) de uma chapa -> pixels na tela.
+  function origem(chapa) {
+    const { largura, altura } = estado.dados.chapa;
+    if (geo.ladoALado) return [geo.margem + chapa * (largura * geo.escala + geo.espaco), geo.margem + geo.rotulo];
+    return [geo.margem, geo.margem + geo.rotulo + chapa * (altura * geo.escala + geo.rotulo + geo.espaco)];
+  }
+  const pxX = (mm, chapa = 0) => origem(chapa)[0] + mm * geo.escala;
+  const pxY = (mm, chapa = 0) => origem(chapa)[1] + mm * geo.escala;
   const tamanhoCelula = () => estado.dados.malha.celula_mm * geo.escala;
-  const pxCelula = (c) => px(c * estado.dados.malha.celula_mm);
+  const pxCelulaX = (celula, chapa = 0) => pxX(celula * estado.dados.malha.celula_mm, chapa);
+  const pxCelulaY = (celula, chapa = 0) => pxY(celula * estado.dados.malha.celula_mm, chapa);
 
   function desenharChapa(c) {
+    for (let chapa = 0; chapa < geo.chapas; chapa++) desenharUmaChapa(c, chapa);
+  }
+
+  function desenharUmaChapa(c, chapa) {
     const { largura, altura } = estado.dados.chapa;
+    if (geo.chapas > 1) {
+      c.save();
+      c.fillStyle = cores.tinta;
+      c.font = "600 12px system-ui, -apple-system, 'Segoe UI', sans-serif";
+      c.textBaseline = "bottom";
+      c.fillText(`Chapa ${chapa + 1}`, pxX(0, chapa), pxY(0, chapa) - 4);
+      c.restore();
+    }
     c.fillStyle = cores.chapa;
-    c.fillRect(px(0), px(0), largura * geo.escala, altura * geo.escala);
+    c.fillRect(pxX(0, chapa), pxY(0, chapa), largura * geo.escala, altura * geo.escala);
     const malha = estado.dados.malha;
     if (malha) {
       // Faixas da borda que não comportam uma célula inteira: viram sobra.
       const usadaL = malha.colunas * malha.celula_mm;
       const usadaA = malha.linhas * malha.celula_mm;
       c.fillStyle = cores.sobra;
-      if (usadaL < largura) c.fillRect(px(usadaL), px(0), (largura - usadaL) * geo.escala, altura * geo.escala);
-      if (usadaA < altura) c.fillRect(px(0), px(usadaA), usadaL * geo.escala, (altura - usadaA) * geo.escala);
+      if (usadaL < largura) c.fillRect(pxX(usadaL, chapa), pxY(0, chapa), (largura - usadaL) * geo.escala, altura * geo.escala);
+      if (usadaA < altura) c.fillRect(pxX(0, chapa), pxY(usadaA, chapa), usadaL * geo.escala, (altura - usadaA) * geo.escala);
       if (tamanhoCelula() >= 5) {
         c.strokeStyle = cores["grade-malha"];
         c.lineWidth = 1;
         c.beginPath();
         for (let i = 1; i < malha.colunas; i++) {
-          const x = Math.round(pxCelula(i)) + 0.5;
-          c.moveTo(x, px(0));
-          c.lineTo(x, px(usadaA));
+          const x = Math.round(pxCelulaX(i, chapa)) + 0.5;
+          c.moveTo(x, pxY(0, chapa));
+          c.lineTo(x, pxY(usadaA, chapa));
         }
         for (let j = 1; j < malha.linhas; j++) {
-          const y = Math.round(pxCelula(j)) + 0.5;
-          c.moveTo(px(0), y);
-          c.lineTo(px(usadaL), y);
+          const y = Math.round(pxCelulaY(j, chapa)) + 0.5;
+          c.moveTo(pxX(0, chapa), y);
+          c.lineTo(pxX(usadaL, chapa), y);
         }
         c.stroke();
       }
     }
     c.strokeStyle = cores["chapa-borda"];
     c.lineWidth = 1.5;
-    c.strokeRect(px(0), px(0), largura * geo.escala, altura * geo.escala);
+    c.strokeRect(pxX(0, chapa), pxY(0, chapa), largura * geo.escala, altura * geo.escala);
   }
 
-  function contornoCelulas(c, celulas, ox, oy) {
+  function contornoCelulas(c, celulas, ox, oy, chapa) {
     const conjunto = new Set(celulas.map(([x, y]) => `${x},${y}`));
     const t = tamanhoCelula();
     c.beginPath();
     for (const [x, y] of celulas) {
-      const esquerda = pxCelula(ox + x);
-      const topo = pxCelula(oy + y);
+      const esquerda = pxCelulaX(ox + x, chapa);
+      const topo = pxCelulaY(oy + y, chapa);
       if (!conjunto.has(`${x},${y - 1}`)) { c.moveTo(esquerda, topo); c.lineTo(esquerda + t, topo); }
       if (!conjunto.has(`${x},${y + 1}`)) { c.moveTo(esquerda, topo + t); c.lineTo(esquerda + t, topo + t); }
       if (!conjunto.has(`${x - 1},${y}`)) { c.moveTo(esquerda, topo); c.lineTo(esquerda, topo + t); }
@@ -358,16 +404,17 @@
     c.strokeStyle = opcoes.contorno || cores.tinta;
     c.lineWidth = opcoes.espessura || 1;
     if (opcoes.tracejado) c.setLineDash([5, 4]);
+    const chapa = peca.chapa || 0;
     if (peca.tipo === "retangulo") {
-      const x = px(peca.x), y = px(peca.y), w = peca.largura * geo.escala, h = peca.altura * geo.escala;
+      const x = pxX(peca.x, chapa), y = pxY(peca.y, chapa), w = peca.largura * geo.escala, h = peca.altura * geo.escala;
       c.fillRect(x, y, w, h);
       c.globalAlpha = 1;
       c.strokeRect(x + 0.5, y + 0.5, Math.max(0, w - 1), Math.max(0, h - 1));
     } else {
       const t = tamanhoCelula();
-      for (const [dx, dy] of peca.celulas) c.fillRect(pxCelula(peca.x + dx), pxCelula(peca.y + dy), t, t);
+      for (const [dx, dy] of peca.celulas) c.fillRect(pxCelulaX(peca.x + dx, chapa), pxCelulaY(peca.y + dy, chapa), t, t);
       c.globalAlpha = 1;
-      contornoCelulas(c, peca.celulas, peca.x, peca.y);
+      contornoCelulas(c, peca.celulas, peca.x, peca.y, chapa);
     }
     c.restore();
   }
@@ -377,12 +424,13 @@
   function rotularPeca(c, peca, id) {
     let cx;
     let cy;
+    const chapa = peca.chapa || 0;
     if (peca.tipo === "retangulo") {
       const w = peca.largura * geo.escala;
       const h = peca.altura * geo.escala;
       if (w < 18 || h < 13) return;
-      cx = px(peca.x) + w / 2;
-      cy = px(peca.y) + h / 2;
+      cx = pxX(peca.x, chapa) + w / 2;
+      cy = pxY(peca.y, chapa) + h / 2;
     } else {
       const t = tamanhoCelula();
       if (t < 12) return;
@@ -390,8 +438,8 @@
       const my = peca.celulas.reduce((s, [, y]) => s + y, 0) / peca.celulas.length;
       const [bx, by] = peca.celulas.reduce((melhor, celula) =>
         (celula[0] - mx) ** 2 + (celula[1] - my) ** 2 < (melhor[0] - mx) ** 2 + (melhor[1] - my) ** 2 ? celula : melhor);
-      cx = pxCelula(peca.x + bx) + t / 2;
-      cy = pxCelula(peca.y + by) + t / 2;
+      cx = pxCelulaX(peca.x + bx, chapa) + t / 2;
+      cy = pxCelulaY(peca.y + by, chapa) + t / 2;
     }
     c.save();
     c.fillStyle = cores.tinta;
@@ -422,7 +470,7 @@
       desenharPeca(c, peca);
       rotularPeca(c, peca, peca.id);
       if (peca.tipo === "celulas") {
-        for (const [dx, dy] of peca.celulas) camada.ocupadas.add(`${peca.x + dx},${peca.y + dy}`);
+        for (const [dx, dy] of peca.celulas) camada.ocupadas.add(`${peca.chapa}:${peca.x + dx},${peca.y + dy}`);
       }
     }
     camada.n = n;
@@ -446,8 +494,8 @@
     if (s) {
       const peca = estado.pecas.get(quadro.peca);
       const forma = s.tipo === "retangulo"
-        ? { tipo: "retangulo", x: s.x, y: s.y, largura: s.largura, altura: s.altura, cor: peca.cor }
-        : { tipo: "celulas", x: s.x, y: s.y, celulas: s.celulas, cor: peca.cor };
+        ? { tipo: "retangulo", x: s.x, y: s.y, largura: s.largura, altura: s.altura, cor: peca.cor, chapa: s.chapa }
+        : { tipo: "celulas", x: s.x, y: s.y, celulas: s.celulas, cor: peca.cor, chapa: s.chapa };
       desenharPeca(ctx, forma, {
         alfa: s.cabe ? 0.75 : 0.4,
         contorno: s.cabe ? cores.ok : cores.erro,
@@ -461,7 +509,9 @@
         ctx.globalAlpha = 0.6;
         const t = tamanhoCelula();
         for (const [dx, dy] of s.celulas) {
-          if (base.ocupadas.has(`${s.x + dx},${s.y + dy}`)) ctx.fillRect(pxCelula(s.x + dx), pxCelula(s.y + dy), t, t);
+          if (base.ocupadas.has(`${s.chapa}:${s.x + dx},${s.y + dy}`)) {
+            ctx.fillRect(pxCelulaX(s.x + dx, s.chapa), pxCelulaY(s.y + dy, s.chapa), t, t);
+          }
         }
         ctx.restore();
       }
@@ -594,7 +644,9 @@
     const r = d.resultado;
     const nomeModo = p.modo === "retangular" ? "Retangular" : "Irregular";
     const nomeAlgoritmo = p.algoritmo === "guloso" ? "Guloso" : "Genético";
-    const linhas = [`Chapa ${d.chapa.largura} × ${d.chapa.altura} mm · ${nomeModo} · ${nomeAlgoritmo} · semente ${p.semente}`];
+    const k = d.chapa.quantidade || 1;
+    const descricaoChapa = k > 1 ? `${k} chapas de ${d.chapa.largura} × ${d.chapa.altura} mm` : `Chapa ${d.chapa.largura} × ${d.chapa.altura} mm`;
+    const linhas = [`${descricaoChapa} · ${nomeModo} · ${nomeAlgoritmo} · semente ${p.semente}`];
     let desperdicio = r.desperdicio_percentual;
     let alocadas = r.pecas_alocadas;
     let sufixo = "resultado";
@@ -609,7 +661,7 @@
       linhas.push(`Passo intermediário (${$("contador").textContent.toLowerCase()})`);
     }
     if (sufixo === "resultado" || estado.visao === "evolucao") {
-      const area = (d.chapa.largura * d.chapa.altura * (100 - desperdicio)) / 100;
+      const area = (k * d.chapa.largura * d.chapa.altura * (100 - desperdicio)) / 100;
       linhas.push(
         `Área ocupada ${fmtInteiro(area)} mm² (${fmt(100 - desperdicio)}%) · ` +
         `${alocadas} de ${r.total_pecas} peças · desperdício ${fmt(desperdicio)}%`
@@ -908,7 +960,7 @@
     else if (campo.type === "checkbox") campo.checked = Boolean(valor);
     else campo.value = valor;
   }
-  for (const nome of ["largura", "altura", "semente", "celula_mm", "populacao", "geracoes"]) {
+  for (const nome of ["largura", "altura", "chapas", "semente", "celula_mm", "populacao", "geracoes"]) {
     const [minimo, maximo] = configuracao.limites[nome];
     form.elements[nome].min = minimo;
     form.elements[nome].max = maximo;

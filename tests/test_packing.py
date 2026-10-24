@@ -38,10 +38,12 @@ def conferir_resultado(
 
     Não confia no algoritmo: "pinta" numa grade todas as unidades ocupadas
     por cada peça e confere que (1) nada sai da chapa e (2) nenhuma unidade é
-    pintada duas vezes (sobreposição). Serve para os dois modos.
+    pintada duas vezes (sobreposição). Serve para os dois modos e para várias
+    chapas (cada unidade é identificada também pela chapa).
     """
-    ocupadas: set[tuple[int, int]] = set()
+    ocupadas: set[tuple[int, int, int]] = set()
     for posicao in resultado.posicoes:
+        testes.assertTrue(0 <= posicao.chapa < resultado.quantidade_chapas)
         if isinstance(posicao, PosicaoIrregular):
             coordenadas = {
                 (posicao.x + x, posicao.y + y) for x, y in posicao.celulas
@@ -67,6 +69,7 @@ def conferir_resultado(
             }
             testes.assertLessEqual(posicao.x + posicao.largura, resultado.chapa.largura)
             testes.assertLessEqual(posicao.y + posicao.altura, resultado.chapa.altura)
+        coordenadas = {(posicao.chapa, x, y) for x, y in coordenadas}
         testes.assertFalse(ocupadas.intersection(coordenadas))
         ocupadas.update(coordenadas)
 
@@ -160,6 +163,43 @@ class TestesEmpacotamento(unittest.TestCase):
             genetico = empacotar_irregular_genetico(chapa, pecas, semente=semente)
             conferir_resultado(self, genetico)
             self.assertGreaterEqual(genetico.area_usada, guloso.area_usada)
+
+    def test_varias_chapas(self) -> None:
+        # Cada peça vai para a primeira chapa em que couber. Por isso, no
+        # guloso, a 1ª chapa recebe exatamente o que receberia sozinha, e as
+        # outras só acrescentam área.
+        chapa = Chapa(200, 150)
+        retangulares = gerar_pecas_retangulares(chapa, semente=4, carga_percentual=300)
+        irregulares = gerar_pecas_irregulares(chapa, semente=4, carga_percentual=300)
+        for funcao, pecas in (
+            (empacotar_guloso, retangulares),
+            (empacotar_irregular_guloso, irregulares),
+        ):
+            uma = funcao(chapa, pecas)
+            for quantidade in (2, 3):
+                varias = funcao(chapa, pecas, quantidade_chapas=quantidade)
+                conferir_resultado(self, varias)
+                self.assertEqual(varias.area_disponivel, quantidade * chapa.area)
+                self.assertEqual(
+                    [p.identificador for p in varias.posicoes if p.chapa == 0],
+                    [p.identificador for p in uma.posicoes],
+                )
+                self.assertGreater(varias.area_usada, uma.area_usada)
+                self.assertEqual(
+                    len(varias.posicoes) + len(varias.identificadores_nao_alocados), len(pecas)
+                )
+        genetico = empacotar_irregular_genetico(
+            chapa, irregulares, quantidade_chapas=2, tamanho_populacao=6, geracoes=3
+        )
+        conferir_resultado(self, genetico)
+        guloso = empacotar_irregular_guloso(chapa, irregulares, quantidade_chapas=2)
+        self.assertGreaterEqual(genetico.area_usada, guloso.area_usada)
+        # A carga passa a ser relativa à área de todas as chapas.
+        pecas = gerar_pecas_retangulares(chapa, semente=1, carga_percentual=100, quantidade_chapas=2)
+        self.assertLessEqual(sum(p.area for p in pecas), 2 * chapa.area)
+        self.assertGreater(sum(p.area for p in pecas), chapa.area)
+        with self.assertRaises(ValueError):
+            empacotar_guloso(chapa, retangulares, quantidade_chapas=0)
 
     def test_espelhamento_adiciona_orientacoes(self) -> None:
         # Forma assimétrica (um "P"): o espelho dela não é obtido só girando,

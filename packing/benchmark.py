@@ -5,7 +5,8 @@ Uso (a partir da pasta raiz do projeto):
     python -m packing.benchmark --saida resultados/benchmark.csv
 
 Sem opções, roda 3 chapas x 6 cargas x 3 modos, com guloso e genético em cada
-cenário (108 linhas, alguns minutos).
+cenário (108 linhas, alguns minutos). Cada cenário usa uma chapa só; com
+--num-chapas N, há N chapas iguais e a carga passa a ser relativa à área total.
 
 Carga é a soma das áreas das peças em % da área da chapa (150 = peças para
 cobrir uma chapa e meia). Os modos são:
@@ -69,6 +70,7 @@ class LinhaBenchmark:
     geracoes: int
     celula_mm: int
     espelhamento: bool
+    quantidade_chapas: int
 
 
 def _criar_linha(
@@ -105,17 +107,19 @@ def executar_caso(
     permitir_espelhamento: bool,
     tamanho_populacao: int,
     geracoes: int,
+    quantidade_chapas: int = 1,
 ) -> tuple[LinhaBenchmark, LinhaBenchmark]:
     """Roda guloso e genético nas mesmas peças de um cenário."""
     if modo == "retangular":
         pecas = gerar_pecas_retangulares(
-            chapa, semente=semente, carga_percentual=carga_alvo
+            chapa, semente=semente, carga_percentual=carga_alvo, quantidade_chapas=quantidade_chapas
         )
         area_pecas = sum(peca.area for peca in pecas)
-        guloso = empacotar_guloso(chapa, pecas)
+        guloso = empacotar_guloso(chapa, pecas, quantidade_chapas=quantidade_chapas)
         genetico = empacotar_genetico(
             chapa,
             pecas,
+            quantidade_chapas=quantidade_chapas,
             semente=semente,
             tamanho_populacao=tamanho_populacao,
             geracoes=geracoes,
@@ -129,6 +133,7 @@ def executar_caso(
             tamanho_celula_mm=tamanho_celula_mm,
             preenchimento=preenchimento,
             carga_percentual=carga_alvo,
+            quantidade_chapas=quantidade_chapas,
         )
         area_pecas = sum(peca.area_em_celulas for peca in pecas) * tamanho_celula_mm**2
         guloso = empacotar_irregular_guloso(
@@ -136,17 +141,19 @@ def executar_caso(
             pecas,
             tamanho_celula_mm=tamanho_celula_mm,
             permitir_espelhamento=permitir_espelhamento,
+            quantidade_chapas=quantidade_chapas,
         )
         genetico = empacotar_irregular_genetico(
             chapa,
             pecas,
             tamanho_celula_mm=tamanho_celula_mm,
             permitir_espelhamento=permitir_espelhamento,
+            quantidade_chapas=quantidade_chapas,
             semente=semente,
             tamanho_populacao=tamanho_populacao,
             geracoes=geracoes,
         )
-    carga = 100 * area_pecas / chapa.area
+    carga = 100 * area_pecas / (chapa.area * quantidade_chapas)
     quantidade = len(pecas)
     configuracao = {
         "semente": semente,
@@ -154,6 +161,7 @@ def executar_caso(
         "geracoes": geracoes,
         "celula_mm": tamanho_celula_mm,
         "espelhamento": permitir_espelhamento,
+        "quantidade_chapas": quantidade_chapas,
     }
     return (
         _criar_linha(modo, "guloso", guloso, quantidade, carga_alvo, carga, configuracao),
@@ -171,6 +179,7 @@ def executar_benchmark(
     permitir_espelhamento: bool = False,
     tamanho_populacao: int = 24,
     geracoes: int = 40,
+    quantidade_chapas: int = 1,
     ao_concluir_caso: Callable[[LinhaBenchmark, LinhaBenchmark], None] | None = None,
 ) -> list[LinhaBenchmark]:
     """Roda todos os cenários (modo x chapa x carga). `ao_concluir_caso`,
@@ -197,6 +206,7 @@ def executar_benchmark(
                     permitir_espelhamento,
                     tamanho_populacao,
                     geracoes,
+                    quantidade_chapas,
                 )
                 linhas.extend(caso)
                 if ao_concluir_caso is not None:
@@ -215,6 +225,11 @@ def _ler_chapa(valor: str) -> Chapa:
         ) from erro
 
 
+def _descrever_chapa(linha: LinhaBenchmark) -> str:
+    dimensoes = f"{linha.largura_chapa}x{linha.altura_chapa}"
+    return dimensoes if linha.quantidade_chapas == 1 else f"{linha.quantidade_chapas}x {dimensoes}"
+
+
 def _imprimir_tabela(linhas: list[LinhaBenchmark]) -> None:
     print(
         "Modo | Chapa | Carga alvo | Carga | Peças | Algoritmo | Alocadas | Desperdício | "
@@ -223,7 +238,7 @@ def _imprimir_tabela(linhas: list[LinhaBenchmark]) -> None:
     print("-" * 100)
     for linha in linhas:
         print(
-            f"{linha.modo} | {linha.largura_chapa}x{linha.altura_chapa} | "
+            f"{linha.modo} | {_descrever_chapa(linha)} | "
             f"{linha.carga_alvo_percentual:g}% | {linha.carga_percentual:.0f}% | "
             f"{linha.quantidade_pecas} | {linha.algoritmo} | {linha.pecas_alocadas} | "
             f"{linha.desperdicio_percentual:.2f}% | {linha.tempo_ms:.3f} | "
@@ -263,6 +278,9 @@ def main() -> None:
     analisador.add_argument("--populacao", type=int, default=24)
     analisador.add_argument("--geracoes", type=int, default=40)
     analisador.add_argument("--celula-mm", type=int, default=10)
+    analisador.add_argument(
+        "--num-chapas", type=int, default=1, help="Chapas iguais por cenário. Padrão: 1."
+    )
     analisador.add_argument("--espelhar", action="store_true")
     analisador.add_argument("--formato", choices=("tabela", "csv", "json"), default="tabela")
     analisador.add_argument(
@@ -275,7 +293,7 @@ def main() -> None:
     def mostrar_progresso(guloso: LinhaBenchmark, genetico: LinhaBenchmark) -> None:
         # Em stderr, para não misturar com a saída em stdout.
         print(
-            f"[ok] {guloso.modo} {guloso.largura_chapa}x{guloso.altura_chapa} "
+            f"[ok] {guloso.modo} {_descrever_chapa(guloso)} "
             f"carga {guloso.carga_alvo_percentual:g}% ({guloso.quantidade_pecas} peças): guloso {guloso.tempo_ms / 1000:.2f} s, "
             f"genético {genetico.tempo_ms / 1000:.2f} s",
             file=sys.stderr,
@@ -292,6 +310,7 @@ def main() -> None:
             permitir_espelhamento=opcoes.espelhar,
             tamanho_populacao=opcoes.populacao,
             geracoes=opcoes.geracoes,
+            quantidade_chapas=opcoes.num_chapas,
             ao_concluir_caso=mostrar_progresso,
         )
     except ValueError as erro:

@@ -13,18 +13,19 @@ Guloso e genético usam o mesmo DECODIFICADOR, uma função que recebe uma ordem
 de peças e as coloca na chapa uma a uma. O guloso decodifica uma ordem fixa
 (maior área primeiro); o genético evolui muitas ordens e fica com a melhor.
 O genético não escolhe posição nem rotação: isso é sempre do decodificador.
-Essa separação entre cromossomo de ordem e decodificador de posicionamento
-segue Jakobs (1996) e Hopper e Turton (2001).
+Combinar um algoritmo genético com uma heurística de posicionamento do tipo
+bottom-left é a abordagem estudada por Hopper e Turton (2001).
 
-FONTES
+Com várias chapas iguais, cada peça vai para a primeira chapa em que couber.
+
+FONTES (só o que foi confirmado; o resto é escolha deste projeto)
 ------
 - MaxRects e Best Short Side Fit: Jylänki (2010).
-- Posicionamento no canto e varredura linha a linha: Baker, Coffman e Rivest
-  (1980), heurística bottom-left; aqui o eixo y cresce para baixo.
+- Heurística bottom-left: Baker, Coffman e Rivest (1980); aqui o eixo y cresce
+  para baixo, então a varredura começa no canto superior esquerdo.
 - Representação em malha (raster) para peças irregulares: Bennell e
   Oliveira (2008).
-- Cruzamento ordenado (OX): atribuído a Davis (1985). Seleção por torneio,
-  mutação e elitismo: Goldberg (1989).
+- Cruzamento ordenado (OX): Davis (1985).
 - Referências completas em docs/fontes.md.
 
 CONVENÇÕES
@@ -150,7 +151,8 @@ class PosicaoRetangular:
     """Uma peça retangular já colocada na chapa.
 
     `largura` e `altura` são as dimensões COMO FORAM COLOCADAS: se
-    `girada=True`, elas estão trocadas em relação à peça original.
+    `girada=True`, elas estão trocadas em relação à peça original. `chapa` é o
+    índice da chapa (0 = primeira).
     """
 
     identificador: str
@@ -160,6 +162,7 @@ class PosicaoRetangular:
     altura: int
     girada: bool
     cor: str = COR_PADRAO
+    chapa: int = 0
 
     @property
     def area(self) -> int:
@@ -175,6 +178,7 @@ class PosicaoIrregular:
       (dx, dy) da peça ocupa a célula (x + dx, y + dy) da chapa.
     - `rotacao_graus` / `espelhada`: só descrevem qual transformação foi usada;
       `celulas` já vem com ela aplicada, então para desenhar basta `celulas`.
+    - `chapa`: índice da chapa (0 = primeira).
     """
 
     identificador: str
@@ -185,6 +189,7 @@ class PosicaoIrregular:
     cor: str
     rotacao_graus: int
     espelhada: bool
+    chapa: int = 0
 
     @property
     def area(self) -> int:
@@ -194,7 +199,8 @@ class PosicaoIrregular:
 
 @dataclass(frozen=True)
 class ResultadoEmpacotamento:
-    """O que todo algoritmo devolve."""
+    """O que todo algoritmo devolve. `chapa` são as dimensões de cada chapa;
+    há `quantidade_chapas` chapas iguais."""
 
     chapa: Chapa
     posicoes: tuple[PosicaoRetangular | PosicaoIrregular, ...]
@@ -204,6 +210,11 @@ class ResultadoEmpacotamento:
     # tempo_ms, não depende da máquina.
     verificacoes: int
     algoritmo: str
+    quantidade_chapas: int = 1
+
+    @property
+    def area_disponivel(self) -> int:
+        return self.chapa.area * self.quantidade_chapas
 
     @property
     def area_usada(self) -> int:
@@ -211,7 +222,7 @@ class ResultadoEmpacotamento:
 
     @property
     def aproveitamento_percentual(self) -> float:
-        return 100 * self.area_usada / self.chapa.area
+        return 100 * self.area_usada / self.area_disponivel
 
     @property
     def desperdicio_percentual(self) -> float:
@@ -274,6 +285,11 @@ def _validar_identificadores(pecas: tuple[PecaRetangular, ...] | tuple[PecaIrreg
     identificadores = [peca.identificador for peca in pecas]
     if len(identificadores) != len(set(identificadores)):
         raise ValueError("Os identificadores das peças precisam ser únicos.")
+
+
+def _validar_quantidade_chapas(quantidade_chapas: int) -> None:
+    if quantidade_chapas < 1:
+        raise ValueError("É preciso pelo menos uma chapa.")
 
 
 # ============================================================================
@@ -400,6 +416,7 @@ def _buscar_posicao_retangular(
     espacos: list[_EspacoLivre],
     contador: _Contador,
     registro: Registro | None = None,
+    indice_chapa: int = 0,
 ) -> PosicaoRetangular | None:
     """Escolhe onde colocar a peça pelo critério Best Short Side Fit.
 
@@ -420,7 +437,8 @@ def _buscar_posicao_retangular(
                 if registro is not None:
                     registro.append(
                         _tentativa_retangular(
-                            peca, espaco, indice_espaco, largura, altura, girada, None, False
+                            peca, espaco, indice_espaco, largura, altura, girada, None, False,
+                            indice_chapa,
                         )
                     )
                 continue
@@ -435,7 +453,8 @@ def _buscar_posicao_retangular(
                 espaco.x,
             )
             candidata = PosicaoRetangular(
-                peca.identificador, espaco.x, espaco.y, largura, altura, girada, peca.cor
+                peca.identificador, espaco.x, espaco.y, largura, altura, girada, peca.cor,
+                indice_chapa,
             )
             melhorou = melhor is None or pontuacao < melhor[0]
             if melhorou:
@@ -443,7 +462,8 @@ def _buscar_posicao_retangular(
             if registro is not None:
                 registro.append(
                     _tentativa_retangular(
-                        peca, espaco, indice_espaco, largura, altura, girada, pontuacao, melhorou
+                        peca, espaco, indice_espaco, largura, altura, girada, pontuacao, melhorou,
+                        indice_chapa,
                     )
                 )
     return melhor[1] if melhor else None
@@ -458,11 +478,13 @@ def _tentativa_retangular(
     girada: bool,
     pontuacao: tuple[int, int, int, int] | None,
     melhor_ate_agora: bool,
+    indice_chapa: int,
 ) -> dict:
     """Monta o passo "tentei a peça neste espaço" para o registro."""
     return {
         "tipo": "tentativa",
         "peca": peca.identificador,
+        "chapa": indice_chapa,
         "x": espaco.x,
         "y": espaco.y,
         "largura": largura,
@@ -477,9 +499,10 @@ def _tentativa_retangular(
     }
 
 
-def _espacos_para_registro(espacos: list[_EspacoLivre]) -> dict:
+def _espacos_para_registro(espacos: list[_EspacoLivre], indice_chapa: int) -> dict:
     return {
         "tipo": "espacos",
+        "chapa": indice_chapa,
         "espacos": [[espaco.x, espaco.y, espaco.largura, espaco.altura] for espaco in espacos],
     }
 
@@ -490,17 +513,22 @@ def _decodificar_retangulos(
     ordem: tuple[int, ...],
     contador: _Contador,
     registro: Registro | None = None,
+    quantidade_chapas: int = 1,
 ) -> tuple[tuple[PosicaoRetangular, ...], tuple[str, ...]]:
     """Decodificador retangular: transforma uma ordem em um layout.
 
-    `ordem` traz índices de `pecas`, na ordem em que serão tentadas. Peça que
-    não cabe é anotada e pulada; as seguintes continuam sendo tentadas.
+    `ordem` traz índices de `pecas`, na ordem em que serão tentadas. Cada peça
+    vai para a primeira chapa em que couber. Peça que não cabe em nenhuma é
+    anotada e pulada; as seguintes continuam sendo tentadas.
     """
-    espacos = [_EspacoLivre(0, 0, chapa.largura, chapa.altura)]
+    espacos_por_chapa = [
+        [_EspacoLivre(0, 0, chapa.largura, chapa.altura)] for _ in range(quantidade_chapas)
+    ]
     posicoes: list[PosicaoRetangular] = []
     nao_alocadas: list[str] = []
     if registro is not None:
-        registro.append(_espacos_para_registro(espacos))
+        for indice_chapa, espacos in enumerate(espacos_por_chapa):
+            registro.append(_espacos_para_registro(espacos, indice_chapa))
 
     for posicao_na_ordem, indice_peca in enumerate(ordem):
         peca = pecas[indice_peca]
@@ -514,7 +542,13 @@ def _decodificar_retangulos(
                     "altura": peca.altura,
                 }
             )
-        posicao = _buscar_posicao_retangular(peca, espacos, contador, registro)
+        posicao = None
+        for indice_chapa, espacos in enumerate(espacos_por_chapa):
+            posicao = _buscar_posicao_retangular(
+                peca, espacos, contador, registro, indice_chapa
+            )
+            if posicao is not None:
+                break
         if posicao is None:
             nao_alocadas.append(peca.identificador)
             if registro is not None:
@@ -522,17 +556,22 @@ def _decodificar_retangulos(
                     {
                         "tipo": "descartar",
                         "peca": peca.identificador,
-                        "motivo": "Não cabe em nenhum espaço livre, nem girada.",
+                        "motivo": "Não cabe em nenhum espaço livre, nem girada."
+                        if quantidade_chapas == 1
+                        else f"Não cabe em nenhuma das {quantidade_chapas} chapas, nem girada.",
                     }
                 )
             continue
         posicoes.append(posicao)
-        espacos = _dividir_espacos_livres(espacos, posicao, contador)
+        espacos_por_chapa[posicao.chapa] = _dividir_espacos_livres(
+            espacos_por_chapa[posicao.chapa], posicao, contador
+        )
         if registro is not None:
             registro.append(
                 {
                     "tipo": "colocar",
                     "peca": peca.identificador,
+                    "chapa": posicao.chapa,
                     "x": posicao.x,
                     "y": posicao.y,
                     "largura": posicao.largura,
@@ -540,13 +579,14 @@ def _decodificar_retangulos(
                     "girada": posicao.girada,
                 }
             )
-            registro.append(_espacos_para_registro(espacos))
+            registro.append(
+                _espacos_para_registro(espacos_por_chapa[posicao.chapa], posicao.chapa)
+            )
     return tuple(posicoes), tuple(nao_alocadas)
 
 
 def _ordem_gulosa_retangular(pecas: tuple[PecaRetangular, ...]) -> tuple[int, ...]:
-    # Área decrescente, como nas heurísticas clássicas de posicionamento
-    # (Hopper e Turton, 2001); no empate, o maior lado primeiro.
+    # Área decrescente; no empate, o maior lado primeiro.
     return tuple(
         sorted(
             range(len(pecas)),
@@ -566,6 +606,7 @@ def _resultado(
     inicio: int,
     contador: _Contador,
     algoritmo: str,
+    quantidade_chapas: int,
 ) -> ResultadoEmpacotamento:
     """Monta o ResultadoEmpacotamento e fecha o cronômetro (ns -> ms)."""
     return ResultadoEmpacotamento(
@@ -575,6 +616,7 @@ def _resultado(
         tempo_ms=(perf_counter_ns() - inicio) / 1_000_000,
         verificacoes=contador.verificacoes,
         algoritmo=algoritmo,
+        quantidade_chapas=quantidade_chapas,
     )
 
 
@@ -582,25 +624,29 @@ def empacotar_guloso(
     chapa: Chapa,
     pecas: list[PecaRetangular] | tuple[PecaRetangular, ...],
     *,
+    quantidade_chapas: int = 1,
     registro: Registro | None = None,
 ) -> ResultadoEmpacotamento:
     """Guloso: decodifica uma única ordem, da maior para a menor área."""
     pecas = tuple(pecas)
     _validar_identificadores(pecas)
+    _validar_quantidade_chapas(quantidade_chapas)
     inicio = perf_counter_ns()
     contador = _Contador()
     ordem = _ordem_gulosa_retangular(pecas)
     posicoes, nao_alocadas = _decodificar_retangulos(
-        chapa, pecas, ordem, contador, registro
+        chapa, pecas, ordem, contador, registro, quantidade_chapas
     )
-    return _resultado(chapa, posicoes, nao_alocadas, inicio, contador, "guloso")
+    return _resultado(
+        chapa, posicoes, nao_alocadas, inicio, contador, "guloso", quantidade_chapas
+    )
 
 
 # ============================================================================
 # 3. ALGORITMO GENÉTICO (serve aos dois modos)
 # ============================================================================
-# Cromossomo: uma permutação dos índices das peças (a ordem de tentativa),
-# como em Jakobs (1996). Aptidão: (área alocada, nº de peças alocadas), obtida
+# Cromossomo: uma permutação dos índices das peças (a ordem de tentativa).
+# Aptidão: (área alocada, nº de peças alocadas), obtida
 # rodando o decodificador; maior é melhor. Os operadores preservam a
 # permutação, para nenhuma peça aparecer repetida ou faltar.
 
@@ -611,7 +657,7 @@ _TipoAvaliacao = TypeVar("_TipoAvaliacao")
 def _cruzar_ordens(
     primeira: tuple[int, ...], segunda: tuple[int, ...], sorteio: Random
 ) -> tuple[int, ...]:
-    """Cruzamento ordenado (OX, atribuído a Davis, 1985).
+    """Cruzamento ordenado (OX; Davis, 1985).
 
     Copia um trecho sorteado do 1º pai, nas mesmas posições, e preenche o
     resto com os genes que faltam, na ordem em que aparecem no 2º pai.
@@ -698,7 +744,7 @@ def _buscar_melhor_ordem(
         return cache[ordem]
 
     def escolher_pai() -> tuple[int, ...]:
-        # Seleção por torneio de tamanho 3 (Goldberg, 1989).
+        # Seleção por torneio de tamanho 3.
         candidatos = [sorteio.choice(populacao) for _ in range(3)]
         return max(candidatos, key=lambda ordem: avaliar_com_cache(ordem)[0])
 
@@ -758,6 +804,7 @@ def empacotar_genetico(
     tamanho_populacao: int = 24,
     geracoes: int = 40,
     chance_mutacao: float = 0.15,
+    quantidade_chapas: int = 1,
     registro: Registro | None = None,
     historico: list[GeracaoGenetico] | None = None,
 ) -> ResultadoEmpacotamento:
@@ -768,13 +815,14 @@ def empacotar_genetico(
     """
     pecas = tuple(pecas)
     _validar_identificadores(pecas)
+    _validar_quantidade_chapas(quantidade_chapas)
     inicio = perf_counter_ns()
     contador = _Contador()
     ordem_inicial = _ordem_gulosa_retangular(pecas)
     melhor_ordem, resultado = _buscar_melhor_ordem(
         len(pecas),
         ordem_inicial,
-        lambda ordem: _avaliar_retangulos(chapa, pecas, ordem, contador),
+        lambda ordem: _avaliar_retangulos(chapa, pecas, ordem, contador, quantidade_chapas),
         semente=semente,
         tamanho_populacao=tamanho_populacao,
         geracoes=geracoes,
@@ -782,11 +830,15 @@ def empacotar_genetico(
         ao_fim_geracao=_observador(historico, pecas, 1),
     )
     posicoes, nao_alocadas = resultado
-    final = _resultado(chapa, posicoes, nao_alocadas, inicio, contador, "genetico")
+    final = _resultado(
+        chapa, posicoes, nao_alocadas, inicio, contador, "genetico", quantidade_chapas
+    )
     if registro is not None:
         # Fora do cronômetro: decodifica de novo a melhor ordem anotando os
         # passos (o decodificador é determinístico, o layout é o mesmo).
-        _decodificar_retangulos(chapa, pecas, melhor_ordem, _Contador(), registro)
+        _decodificar_retangulos(
+            chapa, pecas, melhor_ordem, _Contador(), registro, quantidade_chapas
+        )
     return final
 
 
@@ -824,9 +876,12 @@ def _avaliar_retangulos(
     pecas: tuple[PecaRetangular, ...],
     ordem: tuple[int, ...],
     contador: _Contador,
+    quantidade_chapas: int,
 ) -> tuple[tuple[int, int], tuple[tuple[PosicaoRetangular, ...], tuple[str, ...]]]:
     """Aptidão: (área alocada, nº de peças); a área decide, as peças desempatam."""
-    posicoes, nao_alocadas = _decodificar_retangulos(chapa, pecas, ordem, contador)
+    posicoes, nao_alocadas = _decodificar_retangulos(
+        chapa, pecas, ordem, contador, None, quantidade_chapas
+    )
     area = sum(posicao.area for posicao in posicoes)
     return (area, len(posicoes)), (posicoes, nao_alocadas)
 
@@ -958,6 +1013,7 @@ def _buscar_posicao_irregular(
     ocupado: int,
     contador: _Contador,
     registro: Registro | None = None,
+    indice_chapa: int = 0,
 ) -> tuple[PosicaoIrregular, _Orientacao] | None:
     """Primeira posição livre, varrendo a malha linha por linha.
 
@@ -975,7 +1031,7 @@ def _buscar_posicao_irregular(
     for orientacao in orientacoes:
         if not orientacao.cantos_validos:
             if registro is not None:
-                registro.append(_varredura(peca, orientacao, 0, None))
+                registro.append(_varredura(peca, orientacao, 0, None, indice_chapa))
             continue
         conflito = 0
         for deslocamento in orientacao.deslocamentos:
@@ -986,7 +1042,7 @@ def _buscar_posicao_irregular(
             contador.verificacoes += orientacao.quantidade_cantos
             if registro is not None:
                 registro.append(
-                    _varredura(peca, orientacao, orientacao.quantidade_cantos, None)
+                    _varredura(peca, orientacao, orientacao.quantidade_cantos, None, indice_chapa)
                 )
             continue
         bit = (livres & -livres).bit_length() - 1
@@ -995,7 +1051,7 @@ def _buscar_posicao_irregular(
         tentativas = y * (colunas - orientacao.largura + 1) + x + 1
         contador.verificacoes += tentativas
         if registro is not None:
-            registro.append(_varredura(peca, orientacao, tentativas, (x, y)))
+            registro.append(_varredura(peca, orientacao, tentativas, (x, y), indice_chapa))
         posicao = PosicaoIrregular(
             peca.identificador,
             x,
@@ -1005,6 +1061,7 @@ def _buscar_posicao_irregular(
             peca.cor,
             orientacao.rotacao_graus,
             orientacao.espelhada,
+            indice_chapa,
         )
         return posicao, orientacao
     return None
@@ -1015,6 +1072,7 @@ def _varredura(
     orientacao: _Orientacao,
     tentativas: int,
     encontrada: tuple[int, int] | None,
+    indice_chapa: int,
 ) -> dict:
     """Passo do registro para uma varredura: quantas posições foram testadas
     e onde parou. A interface reconstrói as intermediárias, que colidem
@@ -1022,6 +1080,7 @@ def _varredura(
     return {
         "tipo": "varredura",
         "peca": peca.identificador,
+        "chapa": indice_chapa,
         "celulas": orientacao.celulas,
         "rotacao": orientacao.rotacao_graus,
         "espelhada": orientacao.espelhada,
@@ -1039,10 +1098,11 @@ def _decodificar_irregulares(
     ordem: tuple[int, ...],
     contador: _Contador,
     registro: Registro | None = None,
+    quantidade_chapas: int = 1,
 ) -> tuple[tuple[PosicaoIrregular, ...], tuple[str, ...]]:
     """Decodificador da malha: mesma ideia de _decodificar_retangulos."""
-    ocupado = 0
-    celulas_livres = malha.colunas * malha.linhas
+    ocupado = [0] * quantidade_chapas
+    celulas_livres = [malha.colunas * malha.linhas] * quantidade_chapas
     posicoes: list[PosicaoIrregular] = []
     nao_alocadas: list[str] = []
     for posicao_na_ordem, indice_peca in enumerate(ordem):
@@ -1057,36 +1117,34 @@ def _decodificar_irregulares(
                     "area": peca.area_em_celulas,
                 }
             )
-        # Atalho sem efeito no resultado: com mais células do que as livres,
-        # a peça não tem como caber.
-        if peca.area_em_celulas > celulas_livres:
-            contador.verificacoes += 1
-            nao_alocadas.append(peca.identificador)
-            if registro is not None:
-                registro.append(
-                    {
-                        "tipo": "descartar",
-                        "peca": peca.identificador,
-                        "motivo": (
-                            f"Tem {peca.area_em_celulas} células, mas só restam "
-                            f"{celulas_livres} livres na chapa."
-                        ),
-                    }
-                )
-            continue
-        encontrada = _buscar_posicao_irregular(
-            malha, peca, malha.orientacoes[indice_peca], ocupado, contador, registro
-        )
+        encontrada = None
+        faltou_espaco = False
+        for indice_chapa in range(quantidade_chapas):
+            # Atalho sem efeito no resultado: com mais células do que as
+            # livres, a peça não tem como caber nesta chapa.
+            if peca.area_em_celulas > celulas_livres[indice_chapa]:
+                contador.verificacoes += 1
+                faltou_espaco = True
+                continue
+            encontrada = _buscar_posicao_irregular(
+                malha, peca, malha.orientacoes[indice_peca], ocupado[indice_chapa],
+                contador, registro, indice_chapa,
+            )
+            if encontrada is not None:
+                break
         if encontrada is None:
             nao_alocadas.append(peca.identificador)
             if registro is not None:
-                registro.append(
-                    {
-                        "tipo": "descartar",
-                        "peca": peca.identificador,
-                        "motivo": "Não há posição livre em nenhuma orientação.",
-                    }
-                )
+                if quantidade_chapas > 1:
+                    motivo = f"Não coube em nenhuma das {quantidade_chapas} chapas."
+                elif faltou_espaco:
+                    motivo = (
+                        f"Tem {peca.area_em_celulas} células, mas só restam "
+                        f"{celulas_livres[0]} livres na chapa."
+                    )
+                else:
+                    motivo = "Não há posição livre em nenhuma orientação."
+                registro.append({"tipo": "descartar", "peca": peca.identificador, "motivo": motivo})
             continue
         posicao, orientacao = encontrada
         posicoes.append(posicao)
@@ -1095,6 +1153,7 @@ def _decodificar_irregulares(
                 {
                     "tipo": "colocar",
                     "peca": peca.identificador,
+                    "chapa": posicao.chapa,
                     "x": posicao.x,
                     "y": posicao.y,
                     "celulas": posicao.celulas,
@@ -1102,8 +1161,8 @@ def _decodificar_irregulares(
                     "espelhada": posicao.espelhada,
                 }
             )
-        ocupado |= orientacao.mascara << (posicao.y * malha.colunas + posicao.x)
-        celulas_livres -= peca.area_em_celulas
+        ocupado[posicao.chapa] |= orientacao.mascara << (posicao.y * malha.colunas + posicao.x)
+        celulas_livres[posicao.chapa] -= peca.area_em_celulas
     return tuple(posicoes), tuple(nao_alocadas)
 
 
@@ -1133,9 +1192,12 @@ def _avaliar_irregulares(
     pecas: tuple[PecaIrregular, ...],
     ordem: tuple[int, ...],
     contador: _Contador,
+    quantidade_chapas: int,
 ) -> tuple[tuple[int, int], tuple[tuple[PosicaoIrregular, ...], tuple[str, ...]]]:
     """Aptidão na malha: (células alocadas, nº de peças)."""
-    posicoes, nao_alocadas = _decodificar_irregulares(malha, pecas, ordem, contador)
+    posicoes, nao_alocadas = _decodificar_irregulares(
+        malha, pecas, ordem, contador, None, quantidade_chapas
+    )
     area_em_celulas = sum(len(posicao.celulas) for posicao in posicoes)
     return (area_em_celulas, len(posicoes)), (posicoes, nao_alocadas)
 
@@ -1146,20 +1208,24 @@ def empacotar_irregular_guloso(
     *,
     tamanho_celula_mm: int = 10,
     permitir_espelhamento: bool = False,
+    quantidade_chapas: int = 1,
     registro: Registro | None = None,
 ) -> ResultadoEmpacotamento:
     """Guloso na malha: uma única ordem, da maior para a menor peça."""
     pecas = tuple(pecas)
     _validar_identificadores(pecas)
     _validar_malha(chapa, tamanho_celula_mm)
+    _validar_quantidade_chapas(quantidade_chapas)
     inicio = perf_counter_ns()
     contador = _Contador()
     malha = _preparar_malha(chapa, pecas, tamanho_celula_mm, permitir_espelhamento)
     ordem = _ordem_gulosa_irregular(pecas)
     posicoes, nao_alocadas = _decodificar_irregulares(
-        malha, pecas, ordem, contador, registro
+        malha, pecas, ordem, contador, registro, quantidade_chapas
     )
-    return _resultado(chapa, posicoes, nao_alocadas, inicio, contador, "guloso_irregular")
+    return _resultado(
+        chapa, posicoes, nao_alocadas, inicio, contador, "guloso_irregular", quantidade_chapas
+    )
 
 
 def empacotar_irregular_genetico(
@@ -1173,6 +1239,7 @@ def empacotar_irregular_genetico(
     tamanho_populacao: int = 24,
     geracoes: int = 40,
     chance_mutacao: float = 0.15,
+    quantidade_chapas: int = 1,
     registro: Registro | None = None,
     historico: list[GeracaoGenetico] | None = None,
 ) -> ResultadoEmpacotamento:
@@ -1180,13 +1247,14 @@ def empacotar_irregular_genetico(
     pecas = tuple(pecas)
     _validar_identificadores(pecas)
     _validar_malha(chapa, tamanho_celula_mm)
+    _validar_quantidade_chapas(quantidade_chapas)
     inicio = perf_counter_ns()
     contador = _Contador()
     malha = _preparar_malha(chapa, pecas, tamanho_celula_mm, permitir_espelhamento)
     melhor_ordem, resultado = _buscar_melhor_ordem(
         len(pecas),
         _ordem_gulosa_irregular(pecas),
-        lambda ordem: _avaliar_irregulares(malha, pecas, ordem, contador),
+        lambda ordem: _avaliar_irregulares(malha, pecas, ordem, contador, quantidade_chapas),
         semente=semente,
         tamanho_populacao=tamanho_populacao,
         geracoes=geracoes,
@@ -1195,8 +1263,10 @@ def empacotar_irregular_genetico(
     )
     posicoes, nao_alocadas = resultado
     final = _resultado(
-        chapa, posicoes, nao_alocadas, inicio, contador, "genetico_irregular"
+        chapa, posicoes, nao_alocadas, inicio, contador, "genetico_irregular", quantidade_chapas
     )
     if registro is not None:
-        _decodificar_irregulares(malha, pecas, melhor_ordem, _Contador(), registro)
+        _decodificar_irregulares(
+            malha, pecas, melhor_ordem, _Contador(), registro, quantidade_chapas
+        )
     return final

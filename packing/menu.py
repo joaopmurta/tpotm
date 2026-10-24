@@ -92,31 +92,33 @@ def desenhar(resultado: ResultadoEmpacotamento, largura_maxima: int = 72) -> str
 
     No modo de malha cada célula vira um caractere (ou dois, para parecer
     quadrada). No retangular a chapa é reamostrada numa grade de caracteres,
-    então o desenho é aproximado.
+    então o desenho é aproximado. Com várias chapas, desenha uma abaixo da outra.
     """
     chapa = resultado.chapa
-    if resultado.posicoes and isinstance(resultado.posicoes[0], PosicaoIrregular):
+    malha = bool(resultado.posicoes) and isinstance(resultado.posicoes[0], PosicaoIrregular)
+    if malha:
         celula = resultado.posicoes[0].tamanho_celula_mm
         colunas, linhas = chapa.largura // celula, chapa.altura // celula
-        grade = [["·"] * colunas for _ in range(linhas)]
-        for indice, posicao in enumerate(resultado.posicoes):
-            for dx, dy in posicao.celulas:
-                grade[posicao.y + dy][posicao.x + dx] = _SIMBOLOS[indice % len(_SIMBOLOS)]
         # Caracteres de terminal são ~2x mais altos que largos: duplicar cada
         # célula na horizontal deixa as peças com a proporção certa.
         repetir = 2 if colunas * 2 <= largura_maxima else 1
         if colunas * repetir > largura_maxima:
             return "(malha larga demais para desenhar no terminal)"
-        return "\n".join("".join(simbolo * repetir for simbolo in linha) for linha in grade)
+    else:
+        mm_por_coluna = max(1.0, chapa.largura / largura_maxima)
+        mm_por_linha = mm_por_coluna * 2
+        colunas = int(chapa.largura / mm_por_coluna)
+        linhas = max(1, int(chapa.altura / mm_por_linha))
+        repetir = 1
 
-    # Retangular: escolhe quantos mm cada caractere representa.
-    mm_por_coluna = max(1.0, chapa.largura / largura_maxima)
-    mm_por_linha = mm_por_coluna * 2
-    colunas = int(chapa.largura / mm_por_coluna)
-    linhas = max(1, int(chapa.altura / mm_por_linha))
-    grade = [["·"] * colunas for _ in range(linhas)]
+    grades = [[["·"] * colunas for _ in range(linhas)] for _ in range(resultado.quantidade_chapas)]
     for indice, posicao in enumerate(resultado.posicoes):
         simbolo = _SIMBOLOS[indice % len(_SIMBOLOS)]
+        grade = grades[posicao.chapa]
+        if malha:
+            for dx, dy in posicao.celulas:
+                grade[posicao.y + dy][posicao.x + dx] = simbolo
+            continue
         for linha in range(linhas):
             y = (linha + 0.5) * mm_por_linha
             if not posicao.y <= y < posicao.y + posicao.altura:
@@ -125,7 +127,12 @@ def desenhar(resultado: ResultadoEmpacotamento, largura_maxima: int = 72) -> str
                 x = (coluna + 0.5) * mm_por_coluna
                 if posicao.x <= x < posicao.x + posicao.largura:
                     grade[linha][coluna] = simbolo
-    return "\n".join("".join(linha) for linha in grade)
+
+    blocos = []
+    for numero, grade in enumerate(grades, start=1):
+        texto = "\n".join("".join(simbolo * repetir for simbolo in linha) for linha in grade)
+        blocos.append(texto if len(grades) == 1 else f"Chapa {numero}:\n{texto}")
+    return "\n\n".join(blocos)
 
 
 # ---------------------------------------------------------------- opções
@@ -140,6 +147,7 @@ def simular_cenario() -> None:
         "Chapa em mm, LARGURAxALTURA", "300x200", _ler_dimensoes
     )
     dados["largura"], dados["altura"] = str(largura), str(altura)
+    dados["chapas"] = _perguntar("Quantidade de chapas (1 a 4)", "1", _inteiro)
     dados["criterio"] = _escolher("Definir as peças por", ("carga", "quantidade"), "carga")
     if dados["criterio"] == "carga":
         dados["valor"] = _perguntar("Carga (% da área da chapa)", "150", _numero)
@@ -159,8 +167,9 @@ def simular_cenario() -> None:
         print(f"\nNão foi possível montar o cenário: {erro}")
         return
 
-    carga = 100 * area_das_pecas(pecas, parametros.celula_mm) / chapa.area
-    print(f"\n{len(pecas)} peças geradas (carga real {carga:.0f}% da chapa). Rodando...")
+    carga = 100 * area_das_pecas(pecas, parametros.celula_mm) / (chapa.area * parametros.chapas)
+    referencia = "da chapa" if parametros.chapas == 1 else f"das {parametros.chapas} chapas"
+    print(f"\n{len(pecas)} peças geradas (carga real {carga:.0f}% {referencia}). Rodando...")
     resultados = {}
     for algoritmo in ("guloso", "genetico"):
         resultados[algoritmo] = executar(parametros, chapa, pecas, algoritmo)

@@ -44,6 +44,7 @@ LIMITES = {
     "celula_mm": (5, 100),
     "populacao": (2, 60),
     "geracoes": (1, 100),
+    "chapas": (1, 4),
 }
 MAXIMO_PECAS = 200
 MAXIMO_CELULAS = 10_000
@@ -55,6 +56,8 @@ class ParametrosSimulacao:
     algoritmo: str = "guloso"
     largura: int = 300
     altura: int = 200
+    # Quantidade de chapas iguais; cada peça vai para a primeira em que couber.
+    chapas: int = 1
     # "carga": `valor` é a % da área da chapa; "quantidade": nº de peças.
     criterio: str = "carga"
     valor: float = 150
@@ -111,6 +114,7 @@ def ler_parametros(dados: Mapping[str, str]) -> ParametrosSimulacao:
         algoritmo=_opcao(dados, "algoritmo", ALGORITMOS, padrao.algoritmo),
         largura=_inteiro(dados, "largura", padrao.largura),
         altura=_inteiro(dados, "altura", padrao.altura),
+        chapas=_inteiro(dados, "chapas", padrao.chapas),
         criterio=criterio,
         valor=valor,
         semente=_inteiro(dados, "semente", padrao.semente),
@@ -124,10 +128,11 @@ def ler_parametros(dados: Mapping[str, str]) -> ParametrosSimulacao:
         linhas = parametros.altura // parametros.celula_mm
         if colunas < 2 or linhas < 2:
             raise ValueError("Com essa célula a malha fica pequena demais; diminua a célula.")
-        if colunas * linhas > MAXIMO_CELULAS:
+        total_celulas = colunas * linhas * parametros.chapas
+        if total_celulas > MAXIMO_CELULAS:
             raise ValueError(
-                f"A malha teria {colunas * linhas} células (máximo {MAXIMO_CELULAS}); "
-                "aumente a célula ou diminua a chapa."
+                f"A malha teria {total_celulas} células (máximo {MAXIMO_CELULAS}); "
+                "aumente a célula, diminua a chapa ou use menos chapas."
             )
     return parametros
 
@@ -143,7 +148,11 @@ def gerar_cenario(
         quantidade, carga = int(parametros.valor), None
     if parametros.modo == "retangular":
         pecas = gerar_pecas_retangulares(
-            chapa, quantidade, semente=parametros.semente, carga_percentual=carga
+            chapa,
+            quantidade,
+            semente=parametros.semente,
+            carga_percentual=carga,
+            quantidade_chapas=parametros.chapas,
         )
     else:
         pecas = gerar_pecas_irregulares(
@@ -154,6 +163,7 @@ def gerar_cenario(
             # Mesma regra do benchmark: o controle é a mesma malha com peças cheias.
             preenchimento=(1.0, 1.0) if parametros.modo == "controle" else (0.40, 0.70),
             carga_percentual=carga,
+            quantidade_chapas=parametros.chapas,
         )
     if len(pecas) > MAXIMO_PECAS:
         raise ValueError(
@@ -177,10 +187,13 @@ def executar(
     """Roda `algoritmo` ("guloso" ou "genetico") no modo dos parâmetros."""
     if parametros.modo == "retangular":
         if algoritmo == "guloso":
-            return empacotar_guloso(chapa, pecas, registro=registro)
+            return empacotar_guloso(
+                chapa, pecas, quantidade_chapas=parametros.chapas, registro=registro
+            )
         return empacotar_genetico(
             chapa,
             pecas,
+            quantidade_chapas=parametros.chapas,
             semente=parametros.semente,
             tamanho_populacao=parametros.populacao,
             geracoes=parametros.geracoes,
@@ -190,6 +203,7 @@ def executar(
     malha = {
         "tamanho_celula_mm": parametros.celula_mm,
         "permitir_espelhamento": parametros.espelhar,
+        "quantidade_chapas": parametros.chapas,
     }
     if algoritmo == "guloso":
         return empacotar_irregular_guloso(chapa, pecas, registro=registro, **malha)
@@ -244,6 +258,7 @@ def _posicao_json(posicao: PosicaoRetangular | PosicaoIrregular) -> dict:
             "altura": posicao.altura,
             "girada": posicao.girada,
             "cor": posicao.cor,
+            "chapa": posicao.chapa,
         }
     return {
         "peca": posicao.identificador,
@@ -253,14 +268,15 @@ def _posicao_json(posicao: PosicaoRetangular | PosicaoIrregular) -> dict:
         "rotacao": posicao.rotacao_graus,
         "espelhada": posicao.espelhada,
         "cor": posicao.cor,
+        "chapa": posicao.chapa,
     }
 
 
-def _desperdicio(chapa: Chapa, area_alocada: int) -> float:
-    return 100 * (chapa.area - area_alocada) / chapa.area
+def _desperdicio(area_disponivel: int, area_alocada: int) -> float:
+    return 100 * (area_disponivel - area_alocada) / area_disponivel
 
 
-def _historico_json(chapa: Chapa, historico: list[GeracaoGenetico]) -> dict:
+def _historico_json(area_disponivel: int, historico: list[GeracaoGenetico]) -> dict:
     """Resume as gerações sem repetir layouts.
 
     Com elitismo, o melhor indivíduo muda poucas vezes; guardar o layout em
@@ -279,7 +295,7 @@ def _historico_json(chapa: Chapa, historico: list[GeracaoGenetico]) -> dict:
                     "posicoes": [_posicao_json(posicao) for posicao in geracao.melhor_posicoes],
                 }
             )
-        desperdicios = [_desperdicio(chapa, area) for area in geracao.areas_alocadas]
+        desperdicios = [_desperdicio(area_disponivel, area) for area in geracao.areas_alocadas]
         geracoes.append(
             {
                 "numero": geracao.numero,
@@ -305,7 +321,7 @@ def simular(parametros: ParametrosSimulacao) -> dict:
 
     resposta = {
         "parametros": asdict(parametros),
-        "chapa": {"largura": chapa.largura, "altura": chapa.altura},
+        "chapa": {"largura": chapa.largura, "altura": chapa.altura, "quantidade": parametros.chapas},
         "malha": None,
         "pecas": [_peca_json(peca, parametros.celula_mm) for peca in pecas],
         "passos": registro,
@@ -316,7 +332,7 @@ def simular(parametros: ParametrosSimulacao) -> dict:
             "pecas_alocadas": len(resultado.posicoes),
             "total_pecas": len(pecas),
             "desperdicio_percentual": resultado.desperdicio_percentual,
-            "carga_percentual": 100 * area_das_pecas(pecas, parametros.celula_mm) / chapa.area,
+            "carga_percentual": 100 * area_das_pecas(pecas, parametros.celula_mm) / resultado.area_disponivel,
             "tempo_ms": resultado.tempo_ms,
             "verificacoes": resultado.verificacoes,
         },
@@ -329,7 +345,7 @@ def simular(parametros: ParametrosSimulacao) -> dict:
             "celula_mm": parametros.celula_mm,
         }
     if historico is not None:
-        resposta["genetico"] = _historico_json(chapa, historico)
+        resposta["genetico"] = _historico_json(resultado.area_disponivel, historico)
         # Referência: o guloso nas mesmas peças (é rápido, então roda à parte).
         guloso = executar(parametros, chapa, pecas, "guloso")
         resposta["genetico"]["desperdicio_guloso"] = guloso.desperdicio_percentual

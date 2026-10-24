@@ -10,7 +10,8 @@ sobreposição, e plotar a solução. O projeto compara dois algoritmos:
   ordens diferentes para as peças e fica com a melhor.
 
 As peças podem ser **retangulares** (como no enunciado) ou **irregulares**
-(recortadas, montadas numa malha de células). No experimento há ainda o modo
+(recortadas, montadas numa malha de células), e o cenário pode ter **uma ou
+mais chapas** iguais (cada peça vai para a primeira chapa em que couber). No experimento há ainda o modo
 **controle**: retângulos na mesma malha do irregular, para isolar o efeito do
 formato das peças.
 
@@ -60,13 +61,16 @@ docs/
 | --- | --- |
 | Encaixe de retângulos: MaxRects com Best Short Side Fit | Jylänki (2010) |
 | Encaixe na malha: primeira posição livre, linha por linha | variação da heurística *bottom-left* (Baker; Coffman; Rivest, 1980) sobre representação *raster* (Bennell; Oliveira, 2008) |
-| Genético: cromossomo de ordem + decodificador | Jakobs (1996); Hopper e Turton (2001) |
-| Cruzamento ordenado (OX) | atribuído a Davis (1985) |
-| Torneio, mutação por troca e elitismo | Goldberg (1989) |
-| Geração das peças irregulares | crescimento do tipo do modelo de Eden (1961) |
+| Genético combinado com uma heurística de posicionamento *bottom-left* | abordagem estudada por Hopper e Turton (2001) |
+| Cruzamento ordenado (OX) | Davis (1985) |
+| Seleção por torneio, mutação por troca e elitismo | |
+| Várias chapas: cada peça vai para a primeira chapa em que couber | |
+| Ordem do guloso: área decrescente | |
+| Geração das peças irregulares | processo do tipo do modelo de crescimento de Eden (1961) |
 
-As referências completas, com DOI, e as escolhas próprias do projeto estão em
-[docs/fontes.md](docs/fontes.md).
+Só estão creditadas as origens que conseguimos confirmar numa fonte. As linhas
+em branco são técnicas comuns cuja origem não confirmamos, ou escolhas deste
+projeto. Referências completas, com DOI, em [docs/fontes.md](docs/fontes.md).
 
 ## Instalação local (opcional)
 
@@ -113,7 +117,7 @@ Se a porta 8000 estiver ocupada, use outra: `python manage.py runserver 8001`.
 A página tem duas abas.
 
 **Simulação.** Escolha o modo (retangular ou irregular), o algoritmo, o tamanho
-da chapa e as peças, e clique em **Simular**. O (i) ao lado de "Cenário" explica
+e a quantidade de chapas (1 a 4) e as peças, e clique em **Simular**. O (i) ao lado de "Cenário" explica
 cada campo. A chapa abre já com a solução plotada, com as peças numeradas; o
 botão **Baixar imagem** a salva em PNG, com a área ocupada na legenda. **Ver o
 passo a passo** mostra como o algoritmo chegou nela:
@@ -242,7 +246,8 @@ python -m packing.benchmark --saida resultados/benchmark.csv
 
 O experimento completo leva alguns minutos e mostra o progresso no terminal. As
 opções `--chapas`, `--cargas`, `--modos`, `--semente`, `--populacao`,
-`--geracoes`, `--celula-mm` e `--espelhar` mudam o experimento; veja
+`--geracoes`, `--celula-mm`, `--espelhar` e `--num-chapas` (chapas iguais por
+cenário; o padrão é 1) mudam o experimento; veja
 `python -m packing.benchmark --help`. Para medir tempos, rode com a máquina sem
 outras tarefas pesadas.
 

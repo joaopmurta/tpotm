@@ -34,7 +34,9 @@
                 <dt>Algoritmo</dt>
                 <dd><strong>Guloso:</strong> tenta as peças da maior para a menor, uma única vez. <strong>Genético:</strong> encaixa do mesmo jeito, mas procura a melhor ordem para a fila de peças.</dd>
                 <dt>Chapa</dt>
-                <dd>Largura × altura da chapa, em milímetros.</dd>
+                <dd>Largura × altura de cada chapa, em milímetros.</dd>
+                <dt>Quantidade de chapas</dt>
+                <dd>Chapas iguais disponíveis (1 a 4). Cada peça vai para a primeira chapa em que couber; a carga passa a ser relativa à área de todas elas.</dd>
                 <dt>Peças por carga</dt>
                 <dd>Gera peças até a soma das áreas chegar a esta porcentagem da chapa. Acima de 100% sobram peças, e o algoritmo também escolhe quais usar.</dd>
                 <dt>Peças por quantidade</dt>
@@ -75,6 +77,10 @@
             <span aria-hidden="true">×</span>
             <label class="campo-mini"><span class="sr">Altura</span><input type="number" name="altura" inputmode="numeric" aria-label="Altura da chapa em mm"></label>
           </div>
+          <label class="campo campo-chapas">
+            <span>Quantidade de chapas</span>
+            <input type="number" name="chapas" inputmode="numeric">
+          </label>
         </fieldset>
 
         <fieldset class="campo">

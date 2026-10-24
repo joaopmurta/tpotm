@@ -223,4 +223,8 @@ dos outros modos. Já retangular e controle ainda empataram em alguns cenários
   lugar nenhum sem girar. Vale para irregular e controle igualmente, então
   não afeta a comparação entre os dois, mas afeta os valores absolutos.
 - **Espelhamento desligado** neste experimento.
+- **Uma chapa por cenário.** A opção de várias chapas (interface, menu e
+  `--num-chapas` no benchmark) foi acrescentada depois e não entrou no
+  experimento salvo. O CSV ganhou a coluna `quantidade_chapas`, preenchida com 1,
+  que é o valor usado na execução.
 - **Tempos** dependem da máquina; servem para comparar ordens de grandeza.

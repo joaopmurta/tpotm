@@ -7,8 +7,9 @@ genético.
 As peças podem ser definidas de dois jeitos:
 - `quantidade`: um número fixo de peças;
 - `carga_percentual`: peças até a soma das áreas chegar a esta porcentagem da
-  área da chapa, sem ultrapassar. É o que o benchmark usa, porque a carga tem o
-  mesmo significado para retângulos e para peças irregulares.
+  área disponível (todas as `quantidade_chapas` chapas), sem ultrapassar. É o
+  que o benchmark usa, porque a carga tem o mesmo significado para retângulos e
+  para peças irregulares.
 
 Os limites de tamanho (10% a 40% do lado da chapa) e o preenchimento das peças
 irregulares (40% a 70% do retângulo de referência) são escolhas deste projeto.
@@ -52,7 +53,10 @@ def _sortear_limite(lado: int, sorteio: Random) -> int:
 
 
 def _area_alvo(
-    chapa: Chapa, quantidade: int | None, carga_percentual: float | None
+    chapa: Chapa,
+    quantidade: int | None,
+    carga_percentual: float | None,
+    quantidade_chapas: int,
 ) -> float | None:
     """Valida o critério de parada e devolve a área-alvo (ou None)."""
     if (quantidade is None) == (carga_percentual is None):
@@ -63,7 +67,9 @@ def _area_alvo(
         return None
     if carga_percentual <= 0:
         raise ValueError("A carga precisa ser positiva.")
-    return chapa.area * carga_percentual / 100
+    if quantidade_chapas < 1:
+        raise ValueError("É preciso pelo menos uma chapa.")
+    return chapa.area * quantidade_chapas * carga_percentual / 100
 
 
 def gerar_pecas_retangulares(
@@ -72,9 +78,10 @@ def gerar_pecas_retangulares(
     *,
     semente: int = 0,
     carga_percentual: float | None = None,
+    quantidade_chapas: int = 1,
 ) -> list[PecaRetangular]:
     """Gera retângulos com lados de 10% a 40% do lado correspondente da chapa."""
-    area_alvo = _area_alvo(chapa, quantidade, carga_percentual)
+    area_alvo = _area_alvo(chapa, quantidade, carga_percentual, quantidade_chapas)
     sorteio = Random(semente)
 
     pecas: list[PecaRetangular] = []
@@ -136,6 +143,7 @@ def gerar_pecas_irregulares(
     tamanho_celula_mm: int = 10,
     preenchimento: tuple[float, float] = (0.40, 0.70),
     carga_percentual: float | None = None,
+    quantidade_chapas: int = 1,
 ) -> list[PecaIrregular]:
     """Gera peças irregulares (poliominós) dentro de limites relativos à chapa.
 
@@ -144,7 +152,7 @@ def gerar_pecas_irregulares(
     (1.0, 1.0) a forma é o retângulo inteiro: é o grupo de controle do
     benchmark, que muda só o formato das peças em relação ao modo irregular.
     """
-    area_alvo = _area_alvo(chapa, quantidade, carga_percentual)
+    area_alvo = _area_alvo(chapa, quantidade, carga_percentual, quantidade_chapas)
     menor_fracao, maior_fracao = preenchimento
     if not 0 < menor_fracao <= maior_fracao <= 1:
         raise ValueError("O preenchimento precisa obedecer 0 < mínimo <= máximo <= 1.")

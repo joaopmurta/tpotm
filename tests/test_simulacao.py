@@ -146,6 +146,18 @@ class TestesSimulacao(unittest.TestCase):
             with self.assertRaises(ValueError):
                 ler_parametros(dados)
 
+    def test_simulacao_com_duas_chapas(self) -> None:
+        for modo in ("retangular", "irregular"):
+            dados = simular(ler_parametros({"modo": modo, "chapas": "2", "valor": "150"}))
+            self.assertEqual(dados["chapa"]["quantidade"], 2)
+            chapas_usadas = {p["chapa"] for p in dados["resultado"]["posicoes"]}
+            self.assertEqual(chapas_usadas, {0, 1})
+            # Os passos indicam a chapa de cada tentativa e de cada colocação.
+            self.assertTrue(all("chapa" in p for p in dados["passos"] if p["tipo"] in ("colocar", "tentativa", "varredura")))
+            self.assertLessEqual(dados["resultado"]["carga_percentual"], 150)
+        with self.assertRaises(ValueError):
+            ler_parametros({"chapas": "9"})
+
     def test_simulacao_e_coerente_em_todos_os_modos(self) -> None:
         for modo in ("retangular", "irregular", "controle"):
             for algoritmo in ("guloso", "genetico"):
