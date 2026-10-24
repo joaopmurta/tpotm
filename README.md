@@ -17,7 +17,7 @@ formato das peças.
 
 ## Versão online (não precisa instalar nada)
 
-**Endereço:** _(preencher com o endereço do Render depois do deploy)_
+**Endereço:** <https://tpotm.onrender.com>
 
 Basta abrir o endereço no navegador. O site fica num plano gratuito, que
 "adormece" depois de 15 minutos sem acesso: o primeiro acesso depois disso pode
@@ -259,8 +259,8 @@ GitHub:
 1. Em [render.com](https://render.com), entre com a conta do GitHub.
 2. **New > Blueprint**, escolha o repositório e confirme. O Render lê o
    `render.yaml`, instala as dependências, gera a chave secreta e publica.
-3. Copie o endereço gerado (algo como `https://tpotm.onrender.com`) para a seção
-   "Versão online" deste README.
+3. O endereço gerado aparece no topo da página do serviço (o deste projeto é
+   <https://tpotm.onrender.com>).
 
 A cada `git push` no repositório, o Render publica a nova versão sozinho.
 
