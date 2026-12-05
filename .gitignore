@@ -5,3 +5,8 @@ venv/
 db.sqlite3
 staticfiles/
 resultados/benchmark_rapido.csv
+
+# Artigo e figuras: ficam só no computador (a entrega vai pela plataforma)
+artigo/
+artigo.zip
+packing/figuras.py

@@ -1,6 +1,8 @@
 # Dependências (Python 3.10 ou mais novo; testado no 3.11).
 # Os algoritmos usam só a biblioteca padrão do Python. O Django é a interface
 # web; whitenoise e gunicorn só são usados no servidor (Render).
+# Os testes estatísticos (python -m packing.resultados ... --estatisticas)
+# usam também a SciPy, que o servidor não precisa: pip install scipy
 Django>=5.2,<6.0
 whitenoise>=6.6,<7
 gunicorn>=22,<24

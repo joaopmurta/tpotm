@@ -9,7 +9,8 @@
   const MODOS = [["retangular", "Retangular"], ["controle", "Controle"], ["irregular", "Irregular"]];
   const ALGORITMOS = [["guloso", "Guloso"], ["genetico", "Genético"]];
   const nomeModo = Object.fromEntries(MODOS);
-  const nomeAlgoritmo = Object.fromEntries(ALGORITMOS);
+  // A busca aleatória (CSV com repetições) só aparece na tabela, não nos gráficos.
+  const nomeAlgoritmo = { ...Object.fromEntries(ALGORITMOS), aleatoria: "Busca aleatória" };
 
   const estado = {
     carregado: false,

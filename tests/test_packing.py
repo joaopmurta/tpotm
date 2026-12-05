@@ -12,7 +12,9 @@ chapa, nada sobreposto, mesma semente => mesmo resultado). Assim os testes
 continuam valendo mesmo se a heurística for melhorada.
 """
 
+import importlib.util
 import unittest
+from dataclasses import asdict
 
 from packing import (
     Chapa,
@@ -20,15 +22,28 @@ from packing import (
     PecaRetangular,
     PosicaoIrregular,
     ResultadoEmpacotamento,
+    avaliacoes_do_genetico,
+    empacotar_aleatorio,
     empacotar_genetico,
     empacotar_guloso,
+    empacotar_irregular_aleatorio,
     empacotar_irregular_genetico,
     empacotar_irregular_guloso,
     gerar_pecas_irregulares,
     gerar_pecas_retangulares,
 )
-from packing.algoritmos import _orientacoes
-from packing.benchmark import executar_benchmark
+from packing.algoritmos import GeracaoGenetico, _orientacoes
+from packing.benchmark import PASSO_SEMENTE, executar_benchmark
+from packing.resultados import (
+    _testes_pareados,
+    conferir,
+    formatar_estatisticas_latex,
+    resumir_estatisticas,
+)
+
+# Os testes estatísticos usam a SciPy, que a interface não precisa. Sem ela,
+# os testes que dependem dela são pulados (aparecem como "skipped").
+TEM_SCIPY = importlib.util.find_spec("scipy") is not None
 
 
 def conferir_resultado(
@@ -320,6 +335,119 @@ class TestesEmpacotamento(unittest.TestCase):
             self.assertLessEqual(
                 genetico.desperdicio_percentual, guloso.desperdicio_percentual
             )
+
+
+class TestesBuscaAleatoria(unittest.TestCase):
+    """A busca aleatória é o controle do genético: mesmo decodificador, mesmo
+    número de avaliações, ordens sorteadas em vez de evoluídas."""
+
+    def test_orcamento_igual_ao_do_genetico(self) -> None:
+        # População inicial + 22 filhos por geração (2 passam por elitismo).
+        self.assertEqual(avaliacoes_do_genetico(24, 40), 24 + 40 * 22)
+        self.assertEqual(avaliacoes_do_genetico(2, 5), 2)
+
+    def test_nunca_perde_do_guloso_e_repete_com_a_mesma_semente(self) -> None:
+        chapa = Chapa(100, 80)
+        for semente in range(3):
+            retangulares = gerar_pecas_retangulares(chapa, 15, semente=semente)
+            irregulares = gerar_pecas_irregulares(chapa, 25, semente=semente)
+            for guloso, aleatorio, pecas in (
+                (empacotar_guloso, empacotar_aleatorio, retangulares),
+                (empacotar_irregular_guloso, empacotar_irregular_aleatorio, irregulares),
+            ):
+                primeiro = aleatorio(chapa, pecas, semente=semente, avaliacoes=30)
+                segundo = aleatorio(chapa, pecas, semente=semente, avaliacoes=30)
+                conferir_resultado(self, primeiro)
+                self.assertEqual(primeiro.posicoes, segundo.posicoes)
+                # A primeira ordem avaliada é a do guloso.
+                self.assertGreaterEqual(primeiro.area_usada, guloso(chapa, pecas).area_usada)
+                um_so = aleatorio(chapa, pecas, semente=semente, avaliacoes=1)
+                self.assertEqual(um_so.area_usada, guloso(chapa, pecas).area_usada)
+
+    def test_parte_da_mesma_populacao_inicial_do_genetico(self) -> None:
+        # Com tantas avaliações quanto a população, a busca aleatória avalia
+        # exatamente a população inicial do genético e fica com a melhor dela.
+        chapa = Chapa(100, 80)
+        for semente in range(3):
+            pecas = gerar_pecas_retangulares(chapa, 20, semente=semente)
+            historico: list[GeracaoGenetico] = []
+            empacotar_genetico(
+                chapa, pecas, semente=semente, tamanho_populacao=10, geracoes=1,
+                historico=historico,
+            )
+            aleatorio = empacotar_aleatorio(chapa, pecas, semente=semente, avaliacoes=10)
+            self.assertEqual(aleatorio.area_usada, historico[0].areas_alocadas[0])
+
+    def test_lista_vazia_e_orcamento_invalido(self) -> None:
+        chapa = Chapa(50, 50)
+        self.assertEqual(empacotar_aleatorio(chapa, []).desperdicio_percentual, 100)
+        self.assertEqual(empacotar_irregular_aleatorio(chapa, []).desperdicio_percentual, 100)
+        with self.assertRaises(ValueError):
+            empacotar_aleatorio(chapa, [PecaRetangular("a", 5, 5)], avaliacoes=0)
+
+    def test_benchmark_com_repeticoes_e_busca_aleatoria(self) -> None:
+        linhas = executar_benchmark(
+            [Chapa(100, 100)], [250], semente=3, tamanho_populacao=6, geracoes=3,
+            repeticoes=2, com_aleatoria=True,
+        )
+        # 2 repetições x 3 modos x 1 chapa x 1 carga x 3 algoritmos.
+        self.assertEqual(len(linhas), 18)
+        self.assertEqual(
+            [linha.algoritmo for linha in linhas], ["guloso", "genetico", "aleatoria"] * 6
+        )
+        self.assertEqual({linha.semente for linha in linhas}, {3, 3 + PASSO_SEMENTE})
+        for guloso, _, aleatoria in zip(linhas[0::3], linhas[1::3], linhas[2::3]):
+            self.assertEqual(guloso.quantidade_pecas, aleatoria.quantidade_pecas)
+            self.assertLessEqual(
+                aleatoria.desperdicio_percentual, guloso.desperdicio_percentual
+            )
+        with self.assertRaises(ValueError):
+            executar_benchmark([Chapa(100, 100)], [100], repeticoes=0)
+
+        # A conferência refaz também a busca aleatória e acha os mesmos valores.
+        conferidas, divergencias = conferir([asdict(linha) for linha in linhas])
+        self.assertEqual(conferidas, 18)
+        self.assertEqual(divergencias, [])
+
+        if not TEM_SCIPY:
+            self.skipTest("o resumo estatístico precisa da SciPy (pip install scipy)")
+
+        # O resumo junta as 2 repetições de cada modo e carga.
+        resumo = resumir_estatisticas([asdict(linha) for linha in linhas])
+        self.assertEqual(len(resumo), 3)
+        for item in resumo:
+            self.assertEqual(item["instancias"], 2)
+            self.assertTrue(item["tem_aleatoria"])
+            self.assertEqual(
+                item["genetico_vence_aleatoria"]
+                + item["genetico_empata_aleatoria"]
+                + item["genetico_perde_aleatoria"],
+                2,
+            )
+
+        # A tabela LaTeX do artigo: cabeçalho e uma linha por modo e carga,
+        # com um \midrule depois do cabeçalho e outro entre modos.
+        latex = formatar_estatisticas_latex(resumo)
+        self.assertTrue(latex.splitlines()[1].startswith("\\begin{tabular}"))
+        self.assertEqual(latex.count("\\midrule"), 3)
+        self.assertEqual(latex.count(" \\\\"), 1 + 3)
+
+    @unittest.skipUnless(TEM_SCIPY, "os testes estatísticos precisam da SciPy")
+    def test_testes_pareados(self) -> None:
+        # Tudo empatado: os testes não se aplicam.
+        self.assertEqual(_testes_pareados([1.0, 2.0, 3.0], [1.0, 2.0, 3.0]), (None, None))
+        # O testado fica abaixo do baseline em todas as 12 instâncias, com
+        # folgas diferentes: os dois testes acusam a diferença.
+        baseline = [10.0 + i for i in range(12)]
+        testados = [b - 1 - 0.1 * i for i, b in enumerate(baseline)]
+        p_t, p_wilcoxon = _testes_pareados(baseline, testados)
+        self.assertLess(p_t, 0.01)
+        # Wilcoxon exato com 12 diferenças do mesmo sinal: 2 x (1/2)^12.
+        self.assertAlmostEqual(p_wilcoxon, 2 / 2**12)
+        # Bilaterais: trocar a ordem não muda os valores-p.
+        p_t_trocado, p_wilcoxon_trocado = _testes_pareados(testados, baseline)
+        self.assertAlmostEqual(p_t_trocado, p_t)
+        self.assertAlmostEqual(p_wilcoxon_trocado, p_wilcoxon)
 
 
 if __name__ == "__main__":

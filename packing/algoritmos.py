@@ -4,7 +4,8 @@ ORGANIZAÇÃO
 -----------
 1. Estruturas de dados: chapa, peças, posições e resultado.
 2. Modo retangular: decodificador MaxRects com critério Best Short Side Fit.
-3. Algoritmo genético: busca da melhor ordem das peças (serve aos dois modos).
+3. Algoritmo genético: busca da melhor ordem das peças (serve aos dois modos),
+   e a busca aleatória que serve de controle para ele.
 4. Modo irregular: peças em malha (poliominós), primeira posição livre.
 
 IDEIA CENTRAL
@@ -15,6 +16,11 @@ de peças e as coloca na chapa uma a uma. O guloso decodifica uma ordem fixa
 O genético não escolhe posição nem rotação: isso é sempre do decodificador.
 Combinar um algoritmo genético com uma heurística de posicionamento do tipo
 bottom-left é a abordagem estudada por Hopper e Turton (2001).
+
+A busca aleatória usa o mesmo decodificador e o mesmo número de avaliações do
+genético, mas sorteia as ordens em vez de evoluí-las. Serve de controle: a
+diferença entre os dois mede o que a seleção, o cruzamento e a mutação
+acrescentam a simplesmente testar muitas ordens.
 
 Com várias chapas iguais, cada peça vai para a primeira chapa em que couber.
 
@@ -653,6 +659,9 @@ def empacotar_guloso(
 # Layout devolvido pelo decodificador de cada modo; o genético só o repassa.
 _TipoAvaliacao = TypeVar("_TipoAvaliacao")
 
+# Elitismo: quantos dos melhores passam intactos para a geração seguinte.
+_ELITE = 2
+
 
 def _cruzar_ordens(
     primeira: tuple[int, ...], segunda: tuple[int, ...], sorteio: Random
@@ -768,7 +777,7 @@ def _buscar_melhor_ordem(
             )
 
         # Elitismo: os 2 melhores passam intactos; o resto são filhos.
-        nova_populacao = ranqueada[:2]
+        nova_populacao = ranqueada[:_ELITE]
         while len(nova_populacao) < tamanho_populacao:
             filha = _cruzar_ordens(escolher_pai(), escolher_pai(), sorteio)
             if sorteio.random() < chance_mutacao:
@@ -793,6 +802,46 @@ def _buscar_melhor_ordem(
             melhor_ordem,
             melhor_resultado,
         )
+    return melhor_ordem, melhor_resultado
+
+
+def avaliacoes_do_genetico(tamanho_populacao: int, geracoes: int) -> int:
+    """Quantas ordens o genético avalia no máximo: a população inicial e, a
+    cada geração, os filhos que entram no lugar dos que não são elite. Com
+    população 24 e 40 gerações: 24 + 40 x 22 = 904. Ordens repetidas saem do
+    cache, então o número real fica abaixo disso, às vezes bem abaixo: em
+    testes, de 236 a 535 em média, conforme o modo e a carga."""
+    return tamanho_populacao + geracoes * max(0, tamanho_populacao - _ELITE)
+
+
+def _busca_aleatoria(
+    quantidade: int,
+    ordem_inicial: tuple[int, ...],
+    avaliar: Callable[[tuple[int, ...]], tuple[tuple[int, int], _TipoAvaliacao]],
+    *,
+    semente: int,
+    avaliacoes: int,
+) -> tuple[tuple[int, ...], _TipoAvaliacao]:
+    """Controle do genético: avalia `avaliacoes` ordens e fica com a melhor.
+
+    A primeira ordem é a do guloso; as outras são sorteadas, sem seleção,
+    cruzamento nem mutação. Os sorteios repetem os do genético: com a mesma
+    semente, as primeiras ordens sorteadas são a população inicial dele. Os
+    dois partem do mesmo ponto; depois o genético evolui e esta busca continua
+    sorteando.
+    """
+    if avaliacoes < 1:
+        raise ValueError("A busca aleatória precisa de pelo menos 1 avaliação.")
+    sorteio = Random(semente)
+    melhor_ordem = ordem_inicial
+    melhor_pontuacao, melhor_resultado = avaliar(ordem_inicial)
+    for _ in range(avaliacoes - 1):
+        cromossomo = list(range(quantidade))
+        sorteio.shuffle(cromossomo)
+        ordem = tuple(cromossomo)
+        pontuacao, resultado = avaliar(ordem)
+        if pontuacao > melhor_pontuacao:
+            melhor_ordem, melhor_pontuacao, melhor_resultado = ordem, pontuacao, resultado
     return melhor_ordem, melhor_resultado
 
 
@@ -840,6 +889,33 @@ def empacotar_genetico(
             chapa, pecas, melhor_ordem, _Contador(), registro, quantidade_chapas
         )
     return final
+
+
+def empacotar_aleatorio(
+    chapa: Chapa,
+    pecas: list[PecaRetangular] | tuple[PecaRetangular, ...],
+    *,
+    semente: int = 0,
+    # Padrão: o mesmo orçamento do genético com população 24 e 40 gerações.
+    avaliacoes: int = avaliacoes_do_genetico(24, 40),
+    quantidade_chapas: int = 1,
+) -> ResultadoEmpacotamento:
+    """Busca aleatória decodificada por MaxRects: o controle do genético."""
+    pecas = tuple(pecas)
+    _validar_identificadores(pecas)
+    _validar_quantidade_chapas(quantidade_chapas)
+    inicio = perf_counter_ns()
+    contador = _Contador()
+    _, (posicoes, nao_alocadas) = _busca_aleatoria(
+        len(pecas),
+        _ordem_gulosa_retangular(pecas),
+        lambda ordem: _avaliar_retangulos(chapa, pecas, ordem, contador, quantidade_chapas),
+        semente=semente,
+        avaliacoes=avaliacoes,
+    )
+    return _resultado(
+        chapa, posicoes, nao_alocadas, inicio, contador, "aleatoria", quantidade_chapas
+    )
 
 
 def _observador(
@@ -1270,3 +1346,33 @@ def empacotar_irregular_genetico(
             malha, pecas, melhor_ordem, _Contador(), registro, quantidade_chapas
         )
     return final
+
+
+def empacotar_irregular_aleatorio(
+    chapa: Chapa,
+    pecas: list[PecaIrregular] | tuple[PecaIrregular, ...],
+    *,
+    tamanho_celula_mm: int = 10,
+    permitir_espelhamento: bool = False,
+    semente: int = 0,
+    avaliacoes: int = avaliacoes_do_genetico(24, 40),
+    quantidade_chapas: int = 1,
+) -> ResultadoEmpacotamento:
+    """Busca aleatória na malha: o controle do genético irregular."""
+    pecas = tuple(pecas)
+    _validar_identificadores(pecas)
+    _validar_malha(chapa, tamanho_celula_mm)
+    _validar_quantidade_chapas(quantidade_chapas)
+    inicio = perf_counter_ns()
+    contador = _Contador()
+    malha = _preparar_malha(chapa, pecas, tamanho_celula_mm, permitir_espelhamento)
+    _, (posicoes, nao_alocadas) = _busca_aleatoria(
+        len(pecas),
+        _ordem_gulosa_irregular(pecas),
+        lambda ordem: _avaliar_irregulares(malha, pecas, ordem, contador, quantidade_chapas),
+        semente=semente,
+        avaliacoes=avaliacoes,
+    )
+    return _resultado(
+        chapa, posicoes, nao_alocadas, inicio, contador, "aleatoria_irregular", quantidade_chapas
+    )

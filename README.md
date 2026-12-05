@@ -36,10 +36,10 @@ requirements.txt       dependências para pip
 environment.yml        o mesmo ambiente, para Conda
 render.yaml            configuração do deploy no Render
 packing/               algoritmos e ferramentas (não depende do Django)
-  algoritmos.py          guloso, genético e os dois decodificadores
+  algoritmos.py          guloso, genético, busca aleatória e os dois decodificadores
   geracao.py             geração das peças aleatórias (com semente)
   benchmark.py           experimento completo; grava o CSV
-  resultados.py          resumo e conferência do CSV
+  resultados.py          resumo, estatísticas e conferência do CSV (os testes precisam da SciPy)
   empates.py             experimento dos empates por quantidade de peças
   simulacao.py           prepara o passo a passo usado pela interface
   menu.py                menu do terminal (python -m packing)
@@ -48,6 +48,7 @@ tpotm_site/            configuração do Django
 tests/                 testes automáticos
 resultados/
   benchmark.csv            experimento principal (108 linhas), usado no relatório
+  benchmark_repeticoes.csv 10 repetições com a busca aleatória (1350 linhas)
   empates_por_quantidade.csv   experimento dos empates (720 cenários)
   benchmark_por_quantidade.csv primeira versão do experimento, só como histórico
 docs/
@@ -64,6 +65,7 @@ docs/
 | Genético combinado com uma heurística de posicionamento *bottom-left* | abordagem estudada por Hopper e Turton (2001) |
 | Cruzamento ordenado (OX) | Davis (1985) |
 | Seleção por torneio, mutação por troca e elitismo | |
+| Busca aleatória com o mesmo limite de avaliações (controle do genético) | |
 | Várias chapas: cada peça vai para a primeira chapa em que couber | |
 | Ordem do guloso: área decrescente | |
 | Geração das peças irregulares | processo do tipo do modelo de crescimento de Eden (1961) |
@@ -171,6 +173,12 @@ O resultado esperado termina em `OK`. Os testes conferem, entre outras coisas:
 - a mesma semente sempre gera as mesmas peças e o mesmo resultado;
 - o genético nunca fica pior que o guloso (ele começa da ordem do guloso e
   nunca descarta o melhor indivíduo);
+- a busca aleatória também nunca fica pior que o guloso, repete o resultado
+  com a mesma semente e começa pelas mesmas ordens que a população inicial do
+  genético;
+- o benchmark com repetições usa sementes diferentes em cada repetição, e o
+  resumo estatístico, o teste t pareado e o teste de Wilcoxon dão os valores
+  esperados (esses testes são pulados se a SciPy não estiver instalada);
 - o passo a passo mostrado na interface leva exatamente ao layout que o
   algoritmo devolveu, e pedir esse registro não altera o resultado;
 - a geração por carga nunca ultrapassa a carga pedida;
@@ -238,6 +246,61 @@ python -m packing.empates --resumo resultados/empates_por_quantidade.csv   # tab
 python -m packing.empates --saida resultados/empates_por_quantidade.csv    # refaz (cerca de 10 minutos)
 ```
 
+**Repetições e controle.** O `benchmark.csv` tem uma instância (um conjunto
+de peças) por chapa e carga. O `resultados/benchmark_repeticoes.csv` repete o
+experimento com 10 sementes por chapa. São 3 chapas × 10 sementes = 30
+instâncias por modo e carga, nas cargas de 75% a 1000%. A carga de 5000% ficou
+de fora por causa do tempo.
+
+Cada instância roda três algoritmos: o guloso, o genético e uma **busca
+aleatória**. A busca aleatória usa o mesmo decodificador do genético e
+decodifica ordens sorteadas ao acaso em vez de evoluí-las. A primeira ordem é a
+do guloso. As seguintes saem do mesmo gerador e da mesma semente do genético,
+então as 24 primeiras são a população inicial dele.
+
+O limite é de 904 decodificações: a população inicial de 24 e mais 22 filhos em
+cada uma das 40 gerações, porque os 2 melhores passam direto. A busca aleatória
+usa as 904. O genético guarda as ordens já decodificadas e não decodifica uma
+ordem repetida, por isso fica abaixo do limite. Por exemplo, na chapa de
+400×400 com 6 sementes, ele decodificou em média 236 ordens no retangular a
+100% e 535 a 300%. Pelo mesmo motivo, a busca aleatória costuma levar mais
+tempo que o genético.
+
+```bash
+python -m packing.resultados resultados/benchmark_repeticoes.csv --estatisticas
+python -m packing.resultados resultados/benchmark_repeticoes.csv --estatisticas --markdown
+```
+
+Para cada modo e carga, a tabela traz:
+
+- **Guloso / Genético / Aleatória (%)**: o desperdício médio ± o desvio-padrão
+  amostral entre as instâncias.
+- **Redução relativa**: quanto do desperdício médio do guloso o genético
+  eliminou.
+- **Genético < guloso**: em quantas instâncias o genético desperdiçou menos que
+  o guloso. Nas demais, os dois empataram.
+- **Genético x aleatória (V/E/D)**: em quantas instâncias o genético desperdiçou
+  menos (V), o mesmo (E) ou mais (D) que a busca aleatória.
+- **p (t pareado) / p (Wilcoxon)**: os valores-p do teste t pareado e do teste
+  de Wilcoxon (postos sinalizados), bilaterais, sobre o desperdício do genético
+  e da busca aleatória em cada instância. O Wilcoxon descarta as instâncias
+  empatadas e, se houver alguma, usa a aproximação normal. "—" quer dizer que
+  todas as instâncias empataram e os testes não se aplicam.
+
+Os testes usam a SciPy, que a interface não usa:
+
+```bash
+pip install scipy
+```
+
+Para refazer o experimento (cerca de 15 minutos) e conferir as cargas até 150%
+(cerca de 2 minutos):
+
+```bash
+python -m packing.benchmark --repeticoes 10 --aleatoria --cargas 75 100 150 300 1000 --saida resultados/benchmark_repeticoes.csv
+python -m packing.resultados resultados/benchmark_repeticoes.csv --conferir --ate-carga 150
+```
+
 **Gerar tudo de novo:**
 
 ```bash
@@ -246,8 +309,9 @@ python -m packing.benchmark --saida resultados/benchmark.csv
 
 O experimento completo leva alguns minutos e mostra o progresso no terminal. As
 opções `--chapas`, `--cargas`, `--modos`, `--semente`, `--populacao`,
-`--geracoes`, `--celula-mm`, `--espelhar` e `--num-chapas` (chapas iguais por
-cenário; o padrão é 1) mudam o experimento; veja
+`--geracoes`, `--celula-mm`, `--espelhar`, `--num-chapas` (chapas iguais por
+cenário; o padrão é 1), `--repeticoes` (sementes por chapa; o padrão é 1) e
+`--aleatoria` (inclui a busca aleatória) mudam o experimento; veja
 `python -m packing.benchmark --help`. Para medir tempos, rode com a máquina sem
 outras tarefas pesadas.
 
